@@ -529,13 +529,7 @@ final class DetachedIslandWindowController: NSWindowController, NSWindowDelegate
     }
 
     func togglePinnedBubbleForTesting() {
-        let canPresentBubble = DetachedIslandContentModel.canPresentBubble(
-            from: sessionMonitor.sessionListInstances,
-            mode: .pinnedList
-        )
-        applyBubbleStateChange {
-            interactionModel.togglePinned(canPresentBubble: canPresentBubble)
-        }
+        togglePinnedSessionList()
     }
 
     func hideBubbleForTesting() {
@@ -638,6 +632,14 @@ final class DetachedIslandWindowController: NSWindowController, NSWindowDelegate
     }
 
     private func bindWindowSizeUpdates() {
+        NotificationCenter.default.publisher(for: .pingIslandOpenSessionListShortcut)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                guard let self, window?.isVisible == true, !interactionModel.isPetDragging else { return }
+                togglePinnedSessionList()
+            }
+            .store(in: &cancellables)
+
         viewModel.$contentType
             .dropFirst()
             .removeDuplicates()
@@ -669,6 +671,19 @@ final class DetachedIslandWindowController: NSWindowController, NSWindowDelegate
                 scheduleWindowSizeUpdate()
             }
             .store(in: &cancellables)
+
+        Publishers.CombineLatest3(
+            sessionMonitor.$claudeUsageSnapshot,
+            sessionMonitor.$codexUsageSnapshot,
+            AppSettings.shared.$showUsage
+        )
+        .dropFirst()
+        .receive(on: DispatchQueue.main)
+        .sink { [weak self] _ in
+            guard let self, bubbleViewState.renderedBubbleState != .hidden else { return }
+            scheduleWindowSizeUpdate()
+        }
+        .store(in: &cancellables)
 
         bubbleViewState.$measuredAttentionBubbleHeight
             .dropFirst()
@@ -1361,6 +1376,16 @@ final class DetachedIslandWindowController: NSWindowController, NSWindowDelegate
         )
     }
 
+    private func togglePinnedSessionList() {
+        let canToggle = interactionModel.bubbleState == .pinned || !sessionMonitor.sessionListInstances.isEmpty
+        guard canToggle else { return }
+        cancelBubbleHoverGraceTimer()
+        dismissFloatingSettingsHint()
+        applyBubbleStateChange {
+            interactionModel.togglePinned(canPresentBubble: true)
+        }
+    }
+
     private func presentExistingAttentionIfNeeded() {
         guard !shouldSuppressAttentionAutoOpen() else { return }
         guard interactionModel.bubbleState != .pinned else { return }
@@ -1529,7 +1554,7 @@ final class DetachedIslandWindowController: NSWindowController, NSWindowDelegate
             return
         }
 
-        guard currentState != .hidden else {
+        guard currentState == .hoverPreview, currentExpandedRoute == .hoverDashboard else {
             cancelBubbleHoverGraceTimer()
             return
         }
@@ -1559,7 +1584,7 @@ final class DetachedIslandWindowController: NSWindowController, NSWindowDelegate
         let workItem = DispatchWorkItem { [weak self] in
             guard let self else { return }
             self.bubbleHoverGraceWorkItem = nil
-            guard self.interactionModel.bubbleState != .hidden, !self.isPointerOverBubble else { return }
+            guard self.currentExpandedRoute == .hoverDashboard, !self.isPointerOverBubble else { return }
             if afterPointerExit && !self.shouldDismissPreviewOnPointerExit { return }
             self.applyBubbleStateChange {
                 self.interactionModel.hidePinnedBubble()

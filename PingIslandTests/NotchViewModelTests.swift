@@ -109,6 +109,38 @@ final class NotchViewModelTests: XCTestCase {
         }
     }
 
+    func testFullscreenBrowserClearsHoverWithoutAnEdgeRevealTransition() async {
+        await MainActor.run {
+            var browserHidden = false
+            let viewModel = NotchViewModel(
+                deviceNotchRect: .zero,
+                screenRect: CGRect(x: 0, y: 0, width: 1440, height: 900),
+                windowHeight: 320,
+                hasPhysicalNotch: false,
+                enableEventMonitoring: false,
+                observeSystemEnvironment: false,
+                fullscreenActivityProvider: { _ in false },
+                fullscreenBrowserHiddenProvider: { _ in browserHidden }
+            )
+            let point = CGPoint(x: viewModel.screenRect.midX, y: viewModel.screenRect.maxY - 2)
+            viewModel.notchOpen(reason: .hover)
+            viewModel.updatePointerLocation(point)
+
+            browserHidden = true
+            viewModel.refreshFullscreenPresentationStateForTesting()
+            viewModel.updatePointerLocation(point)
+            XCTAssertEqual(viewModel.status, .closed)
+            XCTAssertFalse(viewModel.isHovering)
+
+            browserHidden = false
+            viewModel.refreshFullscreenPresentationStateForTesting()
+            viewModel.updatePointerLocation(point)
+            viewModel.performDeferredHoverOpenIfNeeded(at: point)
+            XCTAssertEqual(viewModel.status, .opened)
+            XCTAssertEqual(viewModel.openReason, .hover)
+        }
+    }
+
     func testHoverAutoCollapseWaitsWhileInlineTextInputIsActive() async {
         await MainActor.run {
             XCTAssertFalse(

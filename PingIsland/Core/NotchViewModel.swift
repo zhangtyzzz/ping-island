@@ -408,6 +408,8 @@ class NotchViewModel: ObservableObject {
         let shouldHideForFullscreenBrowser = fullscreenBrowserHiddenProvider(screenRect)
         let shouldUseEdgeReveal = shouldUseFullscreenEdgeReveal(isFullscreenActive: isFullscreenActive)
         let shouldUsePhysicalNotchCompact = shouldUsePhysicalNotchCompact(isFullscreenActive: isFullscreenActive)
+        let enteredEdgeReveal = shouldUseEdgeReveal && !isFullscreenEdgeRevealActive
+        let browserBecameHidden = shouldHideForFullscreenBrowser && !isFullscreenBrowserHiddenActive
 
         if shouldHideForFullscreenBrowser != isFullscreenBrowserHiddenActive {
             isFullscreenBrowserHiddenActive = shouldHideForFullscreenBrowser
@@ -415,22 +417,14 @@ class NotchViewModel: ObservableObject {
 
         applyPhysicalNotchFullscreenState(shouldUsePhysicalNotchCompact)
 
-        guard shouldUseEdgeReveal != isFullscreenEdgeRevealActive else { return }
-        isFullscreenEdgeRevealActive = shouldUseEdgeReveal
-
-        if shouldUseEdgeReveal {
-            hoverTimer?.cancel()
-            hoverTimer = nil
-            isHovering = false
-            if status == .opened {
-                notchClose()
-            }
+        if shouldUseEdgeReveal != isFullscreenEdgeRevealActive {
+            isFullscreenEdgeRevealActive = shouldUseEdgeReveal
         }
 
-        if shouldHideForFullscreenBrowser {
+        if enteredEdgeReveal || browserBecameHidden {
             hoverTimer?.cancel()
             hoverTimer = nil
-            isHovering = false
+            if isHovering { isHovering = false }
             if status == .opened {
                 notchClose()
             }
@@ -486,7 +480,6 @@ class NotchViewModel: ObservableObject {
 
         events.mouseLocation
             .removeDuplicates()
-            .throttle(for: .milliseconds(50), scheduler: DispatchQueue.main, latest: true)
             .sink { [weak self] location in
                 self?.updatePointerLocation(location)
             }
@@ -524,7 +517,7 @@ class NotchViewModel: ObservableObject {
     private var currentChatSession: SessionState?
 
     func updatePointerLocation(_ location: CGPoint) {
-        guard presentationMode == .docked else { return }
+        guard presentationMode == .docked, !isFullscreenBrowserHiddenActive else { return }
 
         let inNotch = isPointInHoverTrigger(location)
         let inOpened = status == .opened && geometry.isPointInOpenedPanel(location, size: openedSize)
@@ -552,8 +545,7 @@ class NotchViewModel: ObservableObject {
         }
 
         // Start hover timer to auto-expand after a short dwell
-        if isHovering && (status == .closed || status == .popping)
-            && detachmentTracking == nil && !isFullscreenBrowserHiddenActive {
+        if isHovering && (status == .closed || status == .popping) && detachmentTracking == nil {
             let workItem = DispatchWorkItem { [weak self] in
                 self?.performDeferredHoverOpenIfNeeded(at: NSEvent.mouseLocation)
             }
@@ -814,8 +806,8 @@ class NotchViewModel: ObservableObject {
         guard isHovering, presentationMode == .docked, detachmentTracking == nil,
               !isFullscreenBrowserHiddenActive else { return }
         guard status == .closed || status == .popping else { return }
-        // Pointer updates are throttled, so their last value can still be inside
-        // when the pointer left just before the dwell timer fired.
+        // Check the actual position in case the pointer moved before AppKit
+        // delivered the next motion event.
         guard isPointInHoverTrigger(pointerLocation) else {
             isHovering = false
             return

@@ -1432,6 +1432,7 @@ private struct RemoteCodexTokenUsage: Codable, Equatable {
     let inputTokens: Int
     let outputTokens: Int
     let totalTokens: Int
+    let cachedInputTokens: Int?
 }
 
 private struct RemoteCodexUsageSnapshot: Codable, Equatable {
@@ -1748,7 +1749,12 @@ private enum RemoteCodexUsagePoller {
             ?? 0
         let total = integer(from: usage["total_tokens"]) ?? max(0, input + output)
         guard input > 0 || output > 0 || total > 0 else { return nil }
-        return RemoteCodexTokenUsage(inputTokens: input, outputTokens: output, totalTokens: total)
+        return RemoteCodexTokenUsage(
+            inputTokens: input,
+            outputTokens: output,
+            totalTokens: total,
+            cachedInputTokens: integer(from: usage["cached_input_tokens"])
+        )
     }
 
     private static func timestamp(from value: Any?) -> Date? {

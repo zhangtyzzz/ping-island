@@ -824,3 +824,6 @@
 // Notch header tooltips
 "打开设置" = "Open settings";
 "打开设置（有可用更新）" = "Open settings (an update is available)";
+"API 等价 · 反重力单列" = "API equivalent · Antigravity shown separately";
+"约 %@" = "Est. %@";
+"已知模型约 %@" = "Known models est. %@";

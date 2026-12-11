@@ -2,6 +2,15 @@ import XCTest
 @testable import Ping_Island
 
 final class SessionTextSanitizerTests: XCTestCase {
+    func testCompactLineIsBoundedAndPreservesGraphemes() {
+        XCTAssertNil(SessionTextSanitizer.compactLine(" \r\n\t "))
+        XCTAssertEqual(SessionTextSanitizer.compactLine(" 甲\r\n\t乙 "), "甲 乙")
+        XCTAssertEqual(SessionTextSanitizer.compactLine("甲乙丙", limit: 3), "甲乙丙")
+        XCTAssertEqual(SessionTextSanitizer.compactLine("甲👨‍👩‍👧‍👦乙", limit: 2), "甲👨‍👩‍👧‍👦…")
+        let longText = "preview" + String(repeating: "\nvery long private text", count: 4096)
+        XCTAssertEqual(SessionTextSanitizer.compactLine(longText, limit: 7), "preview…")
+    }
+
     func testMessageFormattingSurvivesBoilerplateRemoval() {
         let body = "    if ready:\n        run()"
         let wrappedMessages = [

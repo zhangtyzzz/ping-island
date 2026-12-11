@@ -541,6 +541,7 @@ final class DetachedIslandInteractionModel: ObservableObject {
     }
 
     func hidePinnedBubble() {
+        guard bubbleState != .hidden else { return }
         bubbleState = .hidden
     }
 
@@ -550,6 +551,7 @@ final class DetachedIslandInteractionModel: ObservableObject {
             return
         }
 
+        guard bubbleState != .hoverPreview else { return }
         bubbleState = .hoverPreview
     }
 

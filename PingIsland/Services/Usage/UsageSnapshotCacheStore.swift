@@ -1,14 +1,14 @@
 import Foundation
 
 enum UsageSnapshotCacheStore {
-    static let defaultDirectoryURL = FileManager.default.homeDirectoryForCurrentUser
+    nonisolated static let defaultDirectoryURL = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent(".ping-island", isDirectory: true)
         .appendingPathComponent("cache", isDirectory: true)
 
-    private static let claudeFileName = "claude-usage.json"
-    private static let codexFileName = "codex-usage.json"
+    private nonisolated static let claudeFileName = "claude-usage.json"
+    private nonisolated static let codexFileName = "codex-usage.json"
 
-    static func loadClaude(from directoryURL: URL = defaultDirectoryURL) -> ClaudeUsageSnapshot? {
+    nonisolated static func loadClaude(from directoryURL: URL = defaultDirectoryURL) -> ClaudeUsageSnapshot? {
         load(ClaudeUsageSnapshot.self, from: directoryURL.appendingPathComponent(claudeFileName))
     }
 
@@ -16,7 +16,7 @@ enum UsageSnapshotCacheStore {
         save(snapshot, to: directoryURL.appendingPathComponent(claudeFileName))
     }
 
-    static func loadCodex(from directoryURL: URL = defaultDirectoryURL) -> CodexUsageSnapshot? {
+    nonisolated static func loadCodex(from directoryURL: URL = defaultDirectoryURL) -> CodexUsageSnapshot? {
         load(CodexUsageSnapshot.self, from: directoryURL.appendingPathComponent(codexFileName))
     }
 
@@ -24,7 +24,7 @@ enum UsageSnapshotCacheStore {
         save(snapshot, to: directoryURL.appendingPathComponent(codexFileName))
     }
 
-    private static func load<T: Decodable>(_ type: T.Type, from fileURL: URL) -> T? {
+    private nonisolated static func load<T: Decodable>(_ type: T.Type, from fileURL: URL) -> T? {
         guard let data = try? Data(contentsOf: fileURL) else {
             return nil
         }

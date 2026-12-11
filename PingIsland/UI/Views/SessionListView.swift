@@ -483,8 +483,7 @@ private struct SubagentAttachmentRow: View {
 
     private var detail: String? {
         if let latestTool = latestToolCall {
-            let preview = latestTool.inputPreview.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !preview.isEmpty {
+            if let preview = SessionTextSanitizer.compactLine(latestTool.inputPreview) {
                 return "\(latestTool.name): \(preview)"
             }
             return latestTool.statusDisplay.text
@@ -546,7 +545,7 @@ private struct SubagentAttachmentRow: View {
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(title)
+                Text(SessionTextSanitizer.compactLine(title) ?? "")
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundColor(.white.opacity(0.84))
                     .lineLimit(1)
@@ -557,7 +556,7 @@ private struct SubagentAttachmentRow: View {
                         Text("└")
                             .font(.system(size: 11, weight: .medium, design: .monospaced))
                             .foregroundColor(.white.opacity(0.18))
-                        Text(detail)
+                        Text(SessionTextSanitizer.compactLine(detail) ?? "")
                             .font(.system(size: 11, weight: .medium))
                             .foregroundColor(.white.opacity(0.42))
                             .lineLimit(1)
@@ -610,14 +609,7 @@ private struct SubagentAttachmentRow: View {
     }
 
     private func sanitized(_ text: String?) -> String? {
-        guard let text else { return nil }
-        let collapsed = text
-            .replacingOccurrences(of: "\r\n", with: "\n")
-            .replacingOccurrences(of: "\r", with: "\n")
-            .replacingOccurrences(of: "\n", with: " ")
-            .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        return collapsed.isEmpty ? nil : collapsed
+        SessionTextSanitizer.compactLine(text)
     }
 
     private func perform(_ action: SessionListRowClickAction) {
@@ -862,8 +854,14 @@ struct InstanceRow: View {
     }
 
     private var leadingTextContent: some View {
-        VStack(alignment: .leading, spacing: usesSingleLineCompactLayout ? 0 : 5) {
-            if shouldReserveIncomingPreviewLineHeight {
+        let userLine = shouldShowExpandedDetails ? latestUserLine : nil
+        let lines = shouldShowExpandedDetails ? previewLines(userLine: userLine) : []
+        // Reserve space for the incoming user line using the same preview we render.
+        let shouldReserveLine = detailsEnabled && session.isExecutionActive
+            && userLine == nil && lines.count == 1
+
+        return VStack(alignment: .leading, spacing: usesSingleLineCompactLayout ? 0 : 5) {
+            if shouldReserveLine {
                 reservedPreviewCenteringSpacer
             }
 
@@ -872,13 +870,13 @@ struct InstanceRow: View {
                 .truncationMode(.tail)
 
             if shouldShowExpandedDetails {
-                previewLinesView
+                previewLinesView(lines)
                     .transition(
                         .opacity.combined(with: .move(edge: .top))
                     )
             }
 
-            if shouldReserveIncomingPreviewLineHeight {
+            if shouldReserveLine {
                 reservedPreviewCenteringSpacer
             }
         }
@@ -892,18 +890,19 @@ struct InstanceRow: View {
 
     private var titleLine: Text {
         if usesCodexSubagentTitleOnlyPresentation || session.shouldHideProjectContextInUI {
-            return Text(usesCodexSubagentTitleOnlyPresentation ? session.titleOnlySubagentDisplayTitle : session.displayTitle)
+            let title = usesCodexSubagentTitleOnlyPresentation ? session.titleOnlySubagentDisplayTitle : session.displayTitle
+            return Text(SessionTextSanitizer.compactLine(title) ?? "")
                 .font(.system(size: sessionTitleFontSize, weight: .bold))
                 .foregroundColor(.white)
         }
 
-        return Text(session.projectName)
+        return Text(SessionTextSanitizer.compactLine(session.projectName) ?? "")
             .font(.system(size: projectTitleFontSize, weight: .semibold))
             .foregroundColor(.white.opacity(0.84))
         + Text(" · ")
             .font(.system(size: projectTitleFontSize, weight: .bold))
             .foregroundColor(.white.opacity(0.34))
-        + Text(session.displayTitle)
+        + Text(SessionTextSanitizer.compactLine(session.displayTitle) ?? "")
             .font(.system(size: sessionTitleFontSize, weight: .bold))
             .foregroundColor(.white)
     }
@@ -1201,9 +1200,9 @@ struct InstanceRow: View {
     }
 
     @ViewBuilder
-    private var previewLinesView: some View {
+    private func previewLinesView(_ lines: [QueuePreviewLine]) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            ForEach(previewLines) { line in
+            ForEach(lines) { line in
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
                     if let prefix = line.prefix {
                         Text(prefix)
@@ -1211,7 +1210,7 @@ struct InstanceRow: View {
                             .foregroundColor(line.prefixColor)
                     }
 
-                    Text(line.text)
+                    Text(SessionTextSanitizer.compactLine(line.text) ?? "")
                         .font(.system(size: detailFontSize, weight: .medium))
                         .foregroundColor(line.textColor)
                         .lineLimit(1)
@@ -1220,26 +1219,14 @@ struct InstanceRow: View {
         }
     }
 
-    /// Active sessions often start with a single transient status line ("working...")
-    /// and then immediately grow to user + assistant preview lines once the first
-    /// durable message lands. Reserve the second line height up front so the list
-    /// and opened-notch measurement stay stable during that first content update.
-    private var shouldReserveIncomingPreviewLineHeight: Bool {
-        guard detailsEnabled else { return false }
-        guard shouldShowExpandedDetails else { return false }
-        guard session.isExecutionActive else { return false }
-        guard latestUserLine == nil else { return false }
-        return previewLines.count == 1
-    }
-
     private var reservedPreviewLineHeight: CGFloat {
         detailFontSize + 3
     }
 
-    private var previewLines: [QueuePreviewLine] {
+    private func previewLines(userLine: String?) -> [QueuePreviewLine] {
         var lines: [QueuePreviewLine] = []
 
-        if let userLine = latestUserLine {
+        if let userLine {
             lines.append(
                 QueuePreviewLine(
                     id: "user",
@@ -1526,12 +1513,7 @@ struct InstanceRow: View {
     }
 
     private func sanitized(_ text: String?) -> String? {
-        guard let text else { return nil }
-        let collapsed = text
-            .replacingOccurrences(of: "\n", with: " ")
-            .replacingOccurrences(of: "\r", with: " ")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        return collapsed.isEmpty ? nil : collapsed
+        SessionTextSanitizer.compactLine(text)
     }
 
     private func perform(_ action: SessionListRowClickAction) {

@@ -485,9 +485,10 @@ class NotchViewModel: ObservableObject {
         guard let events else { return }
 
         events.mouseLocation
+            .removeDuplicates()
             .throttle(for: .milliseconds(50), scheduler: DispatchQueue.main, latest: true)
             .sink { [weak self] location in
-                self?.handleMouseMove(location)
+                self?.updatePointerLocation(location)
             }
             .store(in: &cancellables)
 
@@ -522,7 +523,7 @@ class NotchViewModel: ObservableObject {
     /// The chat session we're currently presenting while the island stays open.
     private var currentChatSession: SessionState?
 
-    private func handleMouseMove(_ location: CGPoint) {
+    func updatePointerLocation(_ location: CGPoint) {
         guard presentationMode == .docked else { return }
 
         let inNotch = isPointInHoverTrigger(location)
@@ -551,9 +552,10 @@ class NotchViewModel: ObservableObject {
         }
 
         // Start hover timer to auto-expand after a short dwell
-        if isHovering && (status == .closed || status == .popping) {
+        if isHovering && (status == .closed || status == .popping)
+            && detachmentTracking == nil && !isFullscreenBrowserHiddenActive {
             let workItem = DispatchWorkItem { [weak self] in
-                self?.performDeferredHoverOpenIfNeeded()
+                self?.performDeferredHoverOpenIfNeeded(at: NSEvent.mouseLocation)
             }
             hoverTimer = workItem
             DispatchQueue.main.asyncAfter(deadline: .now() + hoverActivationDelay, execute: workItem)
@@ -807,18 +809,28 @@ class NotchViewModel: ObservableObject {
         }
     }
 
-    func performDeferredHoverOpenIfNeeded() {
-        guard isHovering else { return }
+    func performDeferredHoverOpenIfNeeded(at pointerLocation: CGPoint) {
+        hoverTimer = nil
+        guard isHovering, presentationMode == .docked, detachmentTracking == nil,
+              !isFullscreenBrowserHiddenActive else { return }
         guard status == .closed || status == .popping else { return }
+        // Pointer updates are throttled, so their last value can still be inside
+        // when the pointer left just before the dwell timer fired.
+        guard isPointInHoverTrigger(pointerLocation) else {
+            isHovering = false
+            return
+        }
         notchOpen(reason: .hover)
     }
 
     func notchClose() {
-        status = .closed
+        hoverTimer?.cancel()
+        hoverTimer = nil
+        if status != .closed { status = .closed }
         currentChatSession = nil
-        contentType = .instances
-        openedMeasuredHeight = nil
-        isInlineTextInputActive = false
+        if case .chat = contentType { contentType = .instances }
+        if openedMeasuredHeight != nil { openedMeasuredHeight = nil }
+        if isInlineTextInputActive { isInlineTextInputActive = false }
     }
 
     func beginDetachedPresentation(contentType: NotchContentType, playSound: Bool = true) {

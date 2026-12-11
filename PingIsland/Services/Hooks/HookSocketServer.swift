@@ -1278,6 +1278,12 @@ struct CodexAuxiliaryHookFilter {
     ]
     private nonisolated static let titleGenerationPromptPrefix =
         "you are a helpful assistant. you will be presented with a user prompt"
+    private nonisolated static let titleCheckpointPromptPrefix =
+        "you are in a fork of an existing codex thread at a possible durable title checkpoint."
+    private nonisolated static let voiceTitlePromptPrefix =
+        "you are in a fork of a voice chat."
+    private nonisolated static let suggestionPromptPrefix =
+        "# overview generate 0 to 3 hyperpersonalized suggestions for what this user can do with codex in "
     private nonisolated static let titleGenerationPromptRoleMarker =
         "your job is to provide a short title"
     private nonisolated static let titleGenerationPromptAlternateRoleMarker =
@@ -1329,44 +1335,46 @@ struct CodexAuxiliaryHookFilter {
     }
 
     nonisolated static func isCodexTitleGenerationPrompt(_ prompt: String?) -> Bool {
-        guard let prompt = normalizedPrompt(prompt), !prompt.isEmpty else {
+        guard let prompt else { return false }
+        let isCheckpoint = hasNormalizedPrefix(prompt, titleCheckpointPromptPrefix)
+        let isVoiceTitle = !isCheckpoint && hasNormalizedPrefix(prompt, voiceTitlePromptPrefix)
+        guard isCheckpoint || isVoiceTitle || hasNormalizedPrefix(prompt, titleGenerationPromptPrefix),
+              let normalized = normalizedPrompt(prompt) else {
             return false
         }
 
-        if prompt.hasPrefix("you are in a fork of an existing codex thread at a possible durable title checkpoint.") {
-            return prompt.contains("the current ui title is:")
-                && prompt.contains("only fill the structured fields")
+        if isCheckpoint {
+            return normalized.contains("the current ui title is:")
+                && normalized.contains("only fill the structured fields")
         }
-        if prompt.hasPrefix("you are in a fork of a voice chat.") {
-            return prompt.contains(titleGenerationPromptAlternateRoleMarker)
-                && prompt.contains("only fill the title and description fields")
+        if isVoiceTitle {
+            return normalized.contains(titleGenerationPromptAlternateRoleMarker)
+                && normalized.contains("only fill the title and description fields")
         }
 
-        let hasTitleGenerationRole = prompt.contains(titleGenerationPromptRoleMarker)
-            || prompt.contains(titleGenerationPromptAlternateRoleMarker)
-        let hasDisplayOrReturnInstruction = prompt.contains(titleGenerationPromptDisplayMarker)
-            || prompt.contains(titleGenerationPromptReturnMarker)
-            || prompt.contains("represent the prompt")
-            || prompt.contains("no quotes or trailing punctuation")
+        let hasTitleGenerationRole = normalized.contains(titleGenerationPromptRoleMarker)
+            || normalized.contains(titleGenerationPromptAlternateRoleMarker)
+        let hasDisplayOrReturnInstruction = normalized.contains(titleGenerationPromptDisplayMarker)
+            || normalized.contains(titleGenerationPromptReturnMarker)
+            || normalized.contains("represent the prompt")
+            || normalized.contains("no quotes or trailing punctuation")
 
-        return prompt.hasPrefix(titleGenerationPromptPrefix)
-            && hasTitleGenerationRole
-            && hasDisplayOrReturnInstruction
+        return hasTitleGenerationRole && hasDisplayOrReturnInstruction
     }
 
     /// Desktop suggestion runs use the project cwd and can execute tools.
     /// Match their dedicated opening prompt, never arbitrary mentions or result JSON.
     nonisolated static func isCodexSuggestionGenerationPrompt(_ text: String?) -> Bool {
-        guard let prompt = normalizedPrompt(text) else { return false }
-        let prefix = "# overview generate 0 to 3 hyperpersonalized suggestions for what this user can do with codex in "
-        if prompt.hasPrefix(prefix + "this local project:")
-            || prompt.hasPrefix(prefix + "this projectless task") {
+        guard let text else { return false }
+        if hasNormalizedPrefix(text, suggestionPromptPrefix + "this local project:")
+            || hasNormalizedPrefix(text, suggestionPromptPrefix + "this projectless task") {
             return true
         }
 
         // Composer prediction hooks may omit both their source and rollout path.
-        return prompt.hasPrefix("this is an app-generated request for a suggested next user message.")
-            && prompt.contains("the user did not write this message.")
+        guard hasNormalizedPrefix(text, "this is an app-generated request for a suggested next user message."),
+              let prompt = normalizedPrompt(text) else { return false }
+        return prompt.contains("the user did not write this message.")
             && prompt.contains("your suggestion will appear in the user's empty message composer.")
             && prompt.contains("predict the single message this user is most likely to type next from the visible conversation.")
     }
@@ -1414,15 +1422,15 @@ struct CodexAuxiliaryHookFilter {
         }
 
         let normalizedTitle = normalizedPrompt(title)
+        guard normalizedTitle == "memories" || normalizedTitle == "memory" else {
+            return false
+        }
         let text = firstNonEmpty(
             metadata["message"],
             metadata["last_assistant_message"],
             metadata["prompt"],
             preview
         )
-        guard normalizedTitle == "memories" || normalizedTitle == "memory" else {
-            return false
-        }
         guard let normalizedText = normalizedPrompt(text) else {
             return false
         }
@@ -1447,6 +1455,28 @@ struct CodexAuxiliaryHookFilter {
         }
     }
 
+    /// Check the opening words without allocating a normalized copy of the prompt.
+    private nonisolated static func hasNormalizedPrefix(_ text: String, _ prefix: String) -> Bool {
+        var remainingText = text[...]
+        while remainingText.first?.isWhitespace == true {
+            remainingText.removeFirst()
+        }
+        for character in prefix {
+            if character == " " {
+                guard remainingText.first?.isWhitespace == true else { return false }
+                while remainingText.first?.isWhitespace == true {
+                    remainingText.removeFirst()
+                }
+            } else {
+                guard let actual = remainingText.popFirst(),
+                      actual == character || actual.lowercased() == String(character) else {
+                    return false
+                }
+            }
+        }
+        return true
+    }
+
     private nonisolated static func normalizedPrompt(_ prompt: String?) -> String? {
         guard let prompt else { return nil }
         let collapsed = prompt
@@ -1460,7 +1490,7 @@ struct CodexAuxiliaryHookFilter {
     }
 
     private nonisolated static func firstNonEmpty(_ values: String?...) -> String? {
-        values.compactMap { value -> String? in
+        values.lazy.compactMap { value -> String? in
             guard let value else { return nil }
             let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
             return trimmed.isEmpty ? nil : trimmed

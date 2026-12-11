@@ -112,6 +112,49 @@ final class IslandExpandedRouteResolverTests: XCTestCase {
         XCTAssertEqual(route, .attentionNotification(attention))
     }
 
+    func testPromptsExpireAtTwentyFourHoursOnBothSurfaces() {
+        let lastActivity = Date(timeIntervalSince1970: 10_000)
+        let expiry = lastActivity.addingTimeInterval(24 * 60 * 60)
+        let active = makeSession(id: "active", phase: .processing)
+        var approval = makeSession(id: "approval", phase: .waitingForApproval(
+            PermissionContext(toolUseId: "tool-1", toolName: "Bash", toolInput: nil, receivedAt: lastActivity)
+        ))
+        var terminalPrompt = makeSession(id: "terminal-prompt", phase: .waitingForInput)
+        terminalPrompt.suppressInAppPromptControls = true
+        var question = makeSession(
+            id: "explicit-question",
+            phase: .waitingForInput,
+            intervention: makeIntervention(id: "question-1", kind: .question, message: "Need your answer")
+        )
+        approval.lastActivity = lastActivity
+        terminalPrompt.lastActivity = lastActivity
+        question.lastActivity = lastActivity
+
+        for prompt in [approval, terminalPrompt, question] {
+            XCTAssertTrue(prompt.needsPromptNotification)
+            XCTAssertFalse(prompt.shouldHideFromPrimaryUI)
+            let sessions = [active, prompt]
+            for surface in [IslandExpandedSurface.docked, .floating] {
+                XCTAssertEqual(IslandExpandedRouteResolver.resolve(
+                    surface: surface, trigger: .hover, contentType: .instances, sessions: sessions,
+                    now: expiry.addingTimeInterval(-1)
+                ), .attentionNotification(prompt))
+                XCTAssertEqual(IslandExpandedRouteResolver.resolve(
+                    surface: surface, trigger: .hover, contentType: .instances, sessions: sessions,
+                    now: expiry
+                ), .hoverDashboard)
+            }
+            XCTAssertNil(IslandExpandedRouteResolver.highestPriorityAttentionSession(from: sessions, now: expiry))
+            XCTAssertEqual(IslandExpandedRouteResolver.activePreviewSessions(from: sessions, now: expiry), [active])
+            var refreshed = prompt
+            refreshed.lastActivity = expiry
+            XCTAssertEqual(
+                IslandExpandedRouteResolver.highestPriorityAttentionSession(from: [refreshed], now: expiry),
+                refreshed
+            )
+        }
+    }
+
     func testDockedNotificationWithCompletionResolvesToCompletionNotification() {
         let completed = makeSession(id: "completed", phase: .waitingForInput)
         let notification = SessionCompletionNotification(session: completed, kind: .completed)

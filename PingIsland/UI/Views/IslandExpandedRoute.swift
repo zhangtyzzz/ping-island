@@ -26,11 +26,12 @@ enum IslandExpandedRouteResolver {
         trigger: IslandExpandedTrigger,
         contentType: NotchContentType,
         sessions: [SessionState],
-        activeCompletionNotification: SessionCompletionNotification? = nil
+        activeCompletionNotification: SessionCompletionNotification? = nil,
+        now: Date = Date()
     ) -> IslandExpandedRoute {
         switch trigger {
         case .notification:
-            if let session = highestPriorityAttentionSession(from: sessions) {
+            if let session = highestPriorityAttentionSession(from: sessions, now: now) {
                 return .attentionNotification(session)
             }
             if let activeCompletionNotification {
@@ -46,7 +47,7 @@ enum IslandExpandedRouteResolver {
 
         switch (surface, trigger) {
         case (.docked, .notification):
-            if let session = highestPriorityAttentionSession(from: sessions) {
+            if let session = highestPriorityAttentionSession(from: sessions, now: now) {
                 return .attentionNotification(session)
             }
             if let activeCompletionNotification {
@@ -54,12 +55,12 @@ enum IslandExpandedRouteResolver {
             }
             return .sessionList
         case (.docked, .hover), (.floating, .hover):
-            if let session = highestPriorityAttentionSession(from: sessions) {
+            if let session = highestPriorityAttentionSession(from: sessions, now: now) {
                 return .attentionNotification(session)
             }
             return .hoverDashboard
         case (.floating, .notification):
-            if let session = highestPriorityAttentionSession(from: sessions) {
+            if let session = highestPriorityAttentionSession(from: sessions, now: now) {
                 return .attentionNotification(session)
             }
             if let activeCompletionNotification {
@@ -79,18 +80,24 @@ enum IslandExpandedRouteResolver {
         sessions.sorted { $0.shouldSortBeforeInQueue($1) }
     }
 
-    nonisolated static func activePreviewSessions(from sessions: [SessionState]) -> [SessionState] {
+    nonisolated static func activePreviewSessions(
+        from sessions: [SessionState],
+        now: Date = Date()
+    ) -> [SessionState] {
         orderedSessions(from: sessions).filter {
-            $0.connectionState == .connected && (
+            $0.connectionState == .connected && !$0.hasExpiredPromptPresentation(at: now) && (
                 $0.phase.isActive || $0.needsPromptNotification
                     || $0.phase == .waitingForInput || $0.isRecentlyCompleted
             )
         }
     }
 
-    nonisolated static func highestPriorityAttentionSession(from sessions: [SessionState]) -> SessionState? {
+    nonisolated static func highestPriorityAttentionSession(
+        from sessions: [SessionState],
+        now: Date = Date()
+    ) -> SessionState? {
         orderedSessions(from: sessions)
-            .filter(\.needsPromptNotification)
+            .filter { $0.needsPromptNotification && !$0.hasExpiredPromptPresentation(at: now) }
             .sorted(by: attentionSort)
             .first
     }

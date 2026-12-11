@@ -528,7 +528,7 @@ final class DetachedIslandWindowController: NSWindowController, NSWindowDelegate
 
     func togglePinnedBubbleForTesting() {
         let canPresentBubble = DetachedIslandContentModel.canPresentBubble(
-            from: sessionMonitor.instances,
+            from: sessionMonitor.sessionListInstances,
             mode: .pinnedList
         )
         applyBubbleStateChange {
@@ -860,6 +860,7 @@ final class DetachedIslandWindowController: NSWindowController, NSWindowDelegate
         petAnchorScreen: CGPoint? = nil,
         availableFrame: CGRect? = nil
     ) -> DetachedIslandWindowLayout {
+        let sessions = bubbleState == .pinned ? sessionMonitor.sessionListInstances : sessionMonitor.instances
         let additionalFooterHeight: CGFloat = {
             guard AppSettings.showUsage,
                   let mode = DetachedIslandBubbleContentMode(bubbleState: bubbleState) else {
@@ -873,7 +874,7 @@ final class DetachedIslandWindowController: NSWindowController, NSWindowDelegate
                 locale: AppSettings.shared.locale
             )
             let route = DetachedIslandContentModel.route(
-                for: sessionMonitor.instances,
+                for: sessions,
                 viewModel: viewModel,
                 mode: mode,
                 activeCompletionNotification: activeCompletionNotification
@@ -887,7 +888,7 @@ final class DetachedIslandWindowController: NSWindowController, NSWindowDelegate
         }()
 
         return DetachedIslandContentModel.layout(
-            for: sessionMonitor.instances,
+            for: sessions,
             viewModel: viewModel,
             bubbleState: bubbleState,
             bubblePlacement: bubblePlacement,
@@ -1325,7 +1326,7 @@ final class DetachedIslandWindowController: NSWindowController, NSWindowDelegate
             activeCompletionNotification: activeCompletionNotification
         )
         let canPresentPinnedBubble = DetachedIslandContentModel.canPresentBubble(
-            from: sessionMonitor.instances,
+            from: sessionMonitor.sessionListInstances,
             mode: .pinnedList
         )
         let previousBubbleState = interactionModel.bubbleState
@@ -1445,7 +1446,7 @@ final class DetachedIslandWindowController: NSWindowController, NSWindowDelegate
             }
         case .pinned:
             guard DetachedIslandContentModel.canPresentBubble(
-                from: sessionMonitor.instances,
+                from: sessionMonitor.sessionListInstances,
                 mode: .pinnedList
             ) else {
                 applyBubbleStateChange {

@@ -205,7 +205,7 @@ struct ChatView: View {
                 viewModel.exitChat()
             }
         }
-        .onReceive(sessionMonitor.$instances) { sessions in
+        .onReceive(sessionMonitor.sessionListUpdates) { sessions in
             if let updated = sessions.first(where: { $0.sessionId == sessionId }),
                !session.matchesChatPresentation(of: updated) {
                 // Check if permission was just accepted (transition from waitingForApproval to processing)
@@ -712,7 +712,7 @@ struct ChatView: View {
     }
 
     private func syncSessionFromMonitor() {
-        if let liveSession = sessionMonitor.instances.first(where: { $0.sessionId == sessionId }),
+        if let liveSession = sessionMonitor.sessionListInstances.first(where: { $0.sessionId == sessionId }),
            liveSession != session {
             session = liveSession
         }

@@ -22,10 +22,11 @@ struct SessionListView: View {
 
     var body: some View {
         Group {
-            if sortedInstances.isEmpty {
+            let sessions = sessionMonitor.sessionListInstances
+            if sessions.isEmpty {
                 emptyState
             } else {
-                instancesList
+                instancesList(groups: PrimarySessionGroup.groups(from: sessions))
             }
         }
         .task {
@@ -89,29 +90,9 @@ struct SessionListView: View {
 
     // MARK: - Instances List
 
-    private var sortedInstances: [SessionState] {
-        sessionMonitor.sessionListInstances
-    }
-
-    private var sessionGroups: [PrimarySessionGroup] {
-        PrimarySessionGroup.groups(from: sortedInstances)
-    }
-
-    private var displayedInstances: [SessionState] {
-        sessionGroups.flatMap { [$0.session] + $0.childSessions }
-    }
-
-    private var displayedStableIDs: [String] {
-        displayedInstances.map(\.stableId)
-    }
-
-    private var shouldUseScrollContainer: Bool {
-        displayedInstances.count > 3 || expandedSessionStableID != nil
-    }
-
-    private var listContent: some View {
+    private func listContent(groups: [PrimarySessionGroup]) -> some View {
         LazyVStack(spacing: 2) {
-            ForEach(sessionGroups) { group in
+            ForEach(groups) { group in
                 VStack(spacing: 0) {
                     InstanceRow(
                         session: group.session,
@@ -166,16 +147,18 @@ struct SessionListView: View {
         )
     }
 
-    private var instancesList: some View {
-        ScrollViewReader { proxy in
+    private func instancesList(groups: [PrimarySessionGroup]) -> some View {
+        let displayedInstances = groups.flatMap { [$0.session] + $0.childSessions }
+        let stableIDs = displayedInstances.map(\.stableId)
+        return ScrollViewReader { proxy in
             Group {
-                if shouldUseScrollContainer {
+                if displayedInstances.count > 3 || expandedSessionStableID != nil {
                     ScrollView(.vertical, showsIndicators: false) {
-                        listContent
+                        listContent(groups: groups)
                     }
                     .scrollBounceBehavior(.basedOnSize)
                 } else {
-                    listContent
+                    listContent(groups: groups)
                 }
             }
             .onAppear {
@@ -187,7 +170,7 @@ struct SessionListView: View {
             .onDisappear {
                 removeKeyEventMonitor()
             }
-            .onChange(of: displayedStableIDs) { _, stableIDs in
+            .onChange(of: stableIDs) { _, stableIDs in
                 if let expandedSessionStableID, !stableIDs.contains(expandedSessionStableID) {
                     self.expandedSessionStableID = nil
                 }
@@ -314,7 +297,11 @@ struct SessionListView: View {
         guard case .instances = viewModel.contentType else { return false }
         guard NSApp.keyWindow is NotchPanel else { return false }
 
-        let sessions = displayedInstances
+        let supportedKeys = [kVK_UpArrow, kVK_DownArrow, kVK_Return, kVK_ANSI_KeypadEnter]
+        guard supportedKeys.contains(Int(event.keyCode)) else { return false }
+
+        let sessions = PrimarySessionGroup.groups(from: sessionMonitor.sessionListInstances)
+            .flatMap { [$0.session] + $0.childSessions }
         guard !sessions.isEmpty else { return false }
 
         switch event.keyCode {

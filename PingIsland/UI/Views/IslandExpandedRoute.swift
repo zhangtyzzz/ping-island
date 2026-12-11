@@ -84,22 +84,26 @@ enum IslandExpandedRouteResolver {
         from sessions: [SessionState],
         now: Date = Date()
     ) -> [SessionState] {
-        orderedSessions(from: sessions).filter {
+        let candidates = sessions.filter {
             $0.connectionState == .connected && !$0.hasExpiredPromptPresentation(at: now) && (
                 $0.phase.isActive || $0.needsPromptNotification
                     || $0.phase == .waitingForInput || $0.isRecentlyCompleted
             )
         }
+        return orderedSessions(from: candidates)
     }
 
     nonisolated static func highestPriorityAttentionSession(
         from sessions: [SessionState],
         now: Date = Date()
     ) -> SessionState? {
-        orderedSessions(from: sessions)
+        sessions
             .filter { $0.needsPromptNotification && !$0.hasExpiredPromptPresentation(at: now) }
-            .sorted(by: attentionSort)
-            .first
+            .min { lhs, rhs in
+                if attentionSort(lhs, rhs) { return true }
+                if attentionSort(rhs, lhs) { return false }
+                return lhs.shouldSortBeforeInQueue(rhs)
+            }
     }
 
     nonisolated private static func attentionSort(_ lhs: SessionState, _ rhs: SessionState) -> Bool {

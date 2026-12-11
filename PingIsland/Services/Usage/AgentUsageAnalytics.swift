@@ -107,6 +107,9 @@ struct AgentUsageTokenTotals: Codable, Equatable, Sendable {
         return billableInput + output
     }
 
+    /// Comparable to dashboards that count cached reads as processed tokens.
+    nonisolated var processedTotal: Int { resolvedTotal + cacheRead }
+
     nonisolated var hasTokens: Bool {
         input > 0 || cacheCreation > 0 || cacheRead > 0 || output > 0 || total > 0
     }

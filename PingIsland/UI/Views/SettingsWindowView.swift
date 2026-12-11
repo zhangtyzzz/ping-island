@@ -953,6 +953,7 @@ private struct SoundSettingsContent: View {
 private final class AgentUsageAnalyticsViewModel: ObservableObject {
     @Published var selectedRange: AgentUsageRange = .sevenDays
     @Published private(set) var snapshot = AgentUsageDashboardSnapshot.empty(range: .sevenDays)
+    @Published private(set) var antigravityTokens: AntigravityTokenSummary?
     @Published private(set) var isRefreshing = false
     @Published private(set) var hasLoadedSnapshot = false
 
@@ -968,6 +969,7 @@ private final class AgentUsageAnalyticsViewModel: ObservableObject {
         let range = selectedRange
         isRefreshing = true
         refreshTask = Task { [weak self] in
+            async let antigravity = AntigravityTokenUsageLoader.shared.summary()
             let storedSnapshot = await AgentUsageStore.shared.snapshot(range: range)
             let highlightedSessionIDs = Set(
                 storedSnapshot.recentTodaySessions.map(\.sessionID)
@@ -986,6 +988,9 @@ private final class AgentUsageAnalyticsViewModel: ObservableObject {
                 self?.hasLoadedSnapshot = true
                 self?.isRefreshing = false
             }
+            let tokens = await antigravity
+            guard !Task.isCancelled else { return }
+            self?.antigravityTokens = tokens
         }
     }
 
@@ -1016,6 +1021,10 @@ private struct AgentUsageAnalyticsContent: View {
             }
 
             AgentUsageSummaryCards(snapshot: viewModel.snapshot)
+
+            if let totals = viewModel.antigravityTokens {
+                antigravityTokensCard(totals)
+            }
 
             spendCard
 
@@ -1061,6 +1070,32 @@ private struct AgentUsageAnalyticsContent: View {
         }
     }
 
+    private func antigravityTokensCard(_ summary: AntigravityTokenSummary) -> some View {
+        SettingsSectionCard(title: "反重力 Token 用量") {
+            VStack(spacing: 0) {
+                antigravityTokenLine("今日", totals: summary.today)
+                AgentUsageInsetDivider()
+                antigravityTokenLine("本周", totals: summary.week)
+                AgentUsageInsetDivider()
+                antigravityTokenLine("本月", totals: summary.month)
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 8)
+        }
+    }
+
+    private func antigravityTokenLine(_ title: String, totals: AntigravityTokenTotals) -> some View {
+        AgentUsageOverviewLine(
+            icon: "cube.transparent",
+            title: title,
+            value: totals.processed.formatted(),
+            subtitle: AppLocalization.format(
+                "输入 %@ / 输出 %@ / 缓存重读 %@ / 推理 %@",
+                totals.input.formatted(), totals.output.formatted(), totals.cacheRead.formatted(), totals.reasoning.formatted()
+            )
+        )
+    }
+
     private var sessionHighlightsCard: some View {
         SettingsSectionCard(title: "会话 Token 统计") {
             AgentUsageSessionHighlightsPanel(snapshot: viewModel.snapshot)
@@ -1104,7 +1139,14 @@ private struct AgentUsageAnalyticsContent: View {
                     icon: "cube.transparent",
                     title: "Token 消耗",
                     value: AgentUsageFormat.compactTokenCount(viewModel.snapshot.tokenTotals.resolvedTotal),
-                    subtitle: "Codex 累计快照的本地增量"
+                    subtitle: "已捕获会话的 Token 记录"
+                )
+                AgentUsageInsetDivider()
+                AgentUsageOverviewLine(
+                    icon: "cube.transparent",
+                    title: "已处理 Token",
+                    value: AgentUsageFormat.compactTokenCount(viewModel.snapshot.tokenTotals.processedTotal),
+                    subtitle: "包含缓存读取的会话 Token"
                 )
                 AgentUsageInsetDivider()
                 AgentUsageTokenSplitLine(totals: viewModel.snapshot.tokenTotals)

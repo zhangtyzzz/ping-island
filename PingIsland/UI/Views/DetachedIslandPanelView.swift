@@ -684,6 +684,7 @@ struct DetachedIslandPanelView: View {
         UsageSummaryPresenter.providers(
             claudeSnapshot: sessionMonitor.claudeUsageSnapshot,
             codexSnapshot: sessionMonitor.codexUsageSnapshot,
+            antigravitySnapshot: sessionMonitor.antigravityQuotaSnapshot,
             mode: settings.usageValueMode,
             locale: settings.locale
         )

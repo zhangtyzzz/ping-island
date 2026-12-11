@@ -228,11 +228,11 @@ final class CodexAppServerMonitorTests: XCTestCase {
         XCTAssertEqual(helper.threadSource, "thread_title")
     }
 
-    func testComposerPredictionSnapshotsAreFilteredWithoutHidingUserSuggestions() {
+    func testComposerPredictionSnapshotsAreFilteredWithoutHidingUserSuggestions() async {
         let monitor = CodexAppServerMonitor.shared
         for sourceKey in ["threadSource", "thread_source"] {
             for source in ["composer_predictions", "ambient_suggestion_task", "user"] {
-                let snapshot = monitor.parseThreadSnapshot([
+                let snapshot = await monitor.parseThreadSnapshot([
                     "id": "prediction-snapshot", "cwd": "/tmp/project",
                     "source": "vscode", sourceKey: source,
                     "preview": #"{"suggestion":"Continue the task"}"#,

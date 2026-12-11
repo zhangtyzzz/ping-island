@@ -98,7 +98,7 @@ struct IslandOpenedContentView: View {
     }
 
     private func liveSession(for session: SessionState) -> SessionState {
-        sessionMonitor.instances.first(where: { $0.sessionId == session.sessionId }) ?? session
+        sessionMonitor.sessionListInstances.first(where: { $0.sessionId == session.sessionId }) ?? session
     }
 
     private var contentWidth: CGFloat {

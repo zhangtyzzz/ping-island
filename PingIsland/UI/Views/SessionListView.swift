@@ -22,7 +22,7 @@ struct SessionListView: View {
 
     var body: some View {
         Group {
-            if sessionMonitor.instances.isEmpty {
+            if sortedInstances.isEmpty {
                 emptyState
             } else {
                 instancesList
@@ -90,7 +90,7 @@ struct SessionListView: View {
     // MARK: - Instances List
 
     private var sortedInstances: [SessionState] {
-        sessionMonitor.instances
+        sessionMonitor.sessionListInstances
     }
 
     private var sessionGroups: [PrimarySessionGroup] {

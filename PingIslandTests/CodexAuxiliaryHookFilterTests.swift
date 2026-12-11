@@ -3,6 +3,17 @@ import XCTest
 @testable import Ping_Island
 
 final class CodexAuxiliaryHookFilterTests: XCTestCase {
+    func testAuxiliaryPromptPrefixesAllowCaseAndWhitespaceWithoutMatchingQuotedPrompts() {
+        let title = "\u{00a0}YOU ARE IN A FORK OF AN EXISTING CODEX THREAD AT A POSSIBLE DURABLE TITLE CHECKPOINT.\r\n"
+            + "THE CURRENT UI TITLE IS: Draft. ONLY FILL THE STRUCTURED FIELDS."
+        let suggestion = "\t# OVERVIEW\r\nGENERATE 0 TO 3 HYPERPERSONALIZED SUGGESTIONS FOR WHAT THIS USER CAN DO WITH CODEX IN\t"
+            + "THIS LOCAL PROJECT: /tmp/project"
+        XCTAssertTrue(CodexAuxiliaryHookFilter.isCodexTitleGenerationPrompt(title))
+        XCTAssertTrue(CodexAuxiliaryHookFilter.isCodexSuggestionGenerationPrompt(suggestion))
+        XCTAssertFalse(CodexAuxiliaryHookFilter.isCodexTitleGenerationPrompt("Review this: " + title))
+        XCTAssertFalse(CodexAuxiliaryHookFilter.isCodexSuggestionGenerationPrompt("Review this: " + suggestion))
+    }
+
     func testAuxiliarySourcesAreExactAndDoNotHideUserCreatedSuggestionTasks() {
         for source in [
             "thread_title", "thread_description", "thread_summary", "thread_title_reconsideration",

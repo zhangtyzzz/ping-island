@@ -246,6 +246,17 @@ struct SessionState: Equatable, Identifiable, Sendable {
         )
     }
 
+    /// Old prompts remain actionable from the explicit list without occupying the notch.
+    nonisolated var promptPresentationDeadline: Date? {
+        guard needsPromptNotification else { return nil }
+        return lastActivity.addingTimeInterval(24 * 60 * 60)
+    }
+
+    nonisolated func hasExpiredPromptPresentation(at now: Date) -> Bool {
+        guard let deadline = promptPresentationDeadline else { return false }
+        return deadline <= now
+    }
+
     /// How long a thinking block or running tool call keeps counting as proof that
     /// the session is still executing.
     ///

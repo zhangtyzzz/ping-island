@@ -14,8 +14,13 @@ import Foundation
 class SessionMonitor: ObservableObject {
     @Published var instances: [SessionState] = []
     @Published var pendingInstances: [SessionState] = []
+    @Published private var expiredPromptInstances: [SessionState] = []
     @Published private(set) var claudeUsageSnapshot: ClaudeUsageSnapshot?
     @Published private(set) var codexUsageSnapshot: CodexUsageSnapshot?
+
+    var sessionListInstances: [SessionState] {
+        instances + expiredPromptInstances
+    }
 
     nonisolated static var isRunningUnderXCTest: Bool {
         Foundation.ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
@@ -28,6 +33,8 @@ class SessionMonitor: ObservableObject {
     private var allSessions: [SessionState] = []
     private var usageRefreshTask: Task<Void, Never>?
     private var maintenanceTask: Task<Void, Never>?
+    private var promptExpiryTask: Task<Void, Never>?
+    private var scheduledPromptExpiry: Date?
     private let shouldRefreshUsage: Bool
     private var questionDraftCache = SessionQuestionDraftCache()
     private var telemetryPendingAttentionSessionIDs: Set<String> = []
@@ -73,6 +80,7 @@ class SessionMonitor: ObservableObject {
     deinit {
         maintenanceTask?.cancel()
         usageRefreshTask?.cancel()
+        promptExpiryTask?.cancel()
     }
 
     // MARK: - Monitoring Lifecycle
@@ -873,7 +881,23 @@ class SessionMonitor: ObservableObject {
     }
 
     private func refreshVisibleSessions() {
-        let visibleSessions = filteredVisibleSessions(from: allSessions)
+        let now = Date()
+        var visibleSessions: [SessionState] = []
+        var expiredPrompts: [SessionState] = []
+        var nextExpiry: Date?
+
+        for session in filteredVisibleSessions(from: allSessions) {
+            if let deadline = session.promptPresentationDeadline {
+                if deadline <= now {
+                    expiredPrompts.append(session)
+                    continue
+                }
+                nextExpiry = min(nextExpiry ?? deadline, deadline)
+            }
+            visibleSessions.append(session)
+        }
+        schedulePromptExpiry(at: nextExpiry)
+
         let pendingSessions = visibleSessions.filter(\.needsManualAttention)
         recordNewAttentionRequests(in: pendingSessions)
         handleSessionSoundTransitions(visibleSessions)
@@ -881,8 +905,31 @@ class SessionMonitor: ObservableObject {
         if visibleSessions != instances {
             instances = visibleSessions
         }
+        if expiredPrompts != expiredPromptInstances {
+            expiredPromptInstances = expiredPrompts
+        }
         if pendingSessions != pendingInstances {
             pendingInstances = pendingSessions
+        }
+    }
+
+    private func schedulePromptExpiry(at deadline: Date?) {
+        // A later activity update can reuse the scheduled wake to check the new deadline.
+        if let scheduledPromptExpiry, let deadline, scheduledPromptExpiry <= deadline {
+            return
+        }
+        promptExpiryTask?.cancel()
+        scheduledPromptExpiry = deadline
+        guard let deadline else {
+            promptExpiryTask = nil
+            return
+        }
+
+        promptExpiryTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(max(0, deadline.timeIntervalSinceNow)))
+            guard !Task.isCancelled, let self else { return }
+            self.scheduledPromptExpiry = nil
+            self.refreshVisibleSessions()
         }
     }
 

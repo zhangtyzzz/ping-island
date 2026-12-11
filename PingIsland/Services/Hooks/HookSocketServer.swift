@@ -1284,6 +1284,10 @@ struct CodexAuxiliaryHookFilter {
         "you are in a fork of a voice chat."
     private nonisolated static let suggestionPromptPrefix =
         "# overview generate 0 to 3 hyperpersonalized suggestions for what this user can do with codex in "
+    private nonisolated static let composerPredictionPromptPrefix =
+        "this is an app-generated request for a suggested next user message. "
+        + "the user did not write this message. "
+        + "your suggestion will appear in the user's empty message composer."
     private nonisolated static let titleGenerationPromptRoleMarker =
         "your job is to provide a short title"
     private nonisolated static let titleGenerationPromptAlternateRoleMarker =
@@ -1371,12 +1375,9 @@ struct CodexAuxiliaryHookFilter {
             return true
         }
 
-        // Composer prediction hooks may omit both their source and rollout path.
-        guard hasNormalizedPrefix(text, "this is an app-generated request for a suggested next user message."),
-              let prompt = normalizedPrompt(text) else { return false }
-        return prompt.contains("the user did not write this message.")
-            && prompt.contains("your suggestion will appear in the user's empty message composer.")
-            && prompt.contains("predict the single message this user is most likely to type next from the visible conversation.")
+        // Composer prediction hooks may omit their source and rollout path. The
+        // introduction identifies the helper even when its prediction instructions change.
+        return hasNormalizedPrefix(text, composerPredictionPromptPrefix)
     }
 
     nonisolated static func isCodexAuxiliaryThread(
@@ -2161,6 +2162,11 @@ class HookSocketServer {
             logger.debug(
                 "Ignoring auxiliary Codex hook event=\(envelope.eventType, privacy: .public) session=\(envelope.resolvedSessionID.prefix(8), privacy: .public)"
             )
+            // A source-less SessionStart may already have created a provisional row.
+            let sessionId = event.sessionId
+            Task {
+                await SessionStore.shared.removeCodexAuxiliarySession(sessionId: sessionId)
+            }
             sendAcknowledgement(for: envelope.id, to: clientSocket)
             return
         }

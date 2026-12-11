@@ -348,14 +348,19 @@ class SessionMonitor: ObservableObject {
 
     func refreshUsageState() {
         guard shouldRefreshUsage, AppSettings.showUsage, usageRefreshTask == nil else { return }
-        let now = ContinuousClock.now
-        if let lastUsageRefresh, now - lastUsageRefresh < .seconds(30) { return }
-
         usageRefreshTask = Task { [weak self] in
             guard let self else { return }
             defer {
                 if !Task.isCancelled { self.usageRefreshTask = nil }
             }
+            if let lastUsageRefresh = self.lastUsageRefresh {
+                let nextRefresh = lastUsageRefresh.advanced(by: .seconds(30))
+                if nextRefresh > .now {
+                    try? await ContinuousClock().sleep(until: nextRefresh)
+                }
+            }
+            guard !Task.isCancelled, AppSettings.showUsage else { return }
+
             let (cachedClaudeSnapshot, cachedCodexSnapshot) = await Task.detached(priority: .utility) {
                 (UsageSnapshotCacheStore.loadClaude(), UsageSnapshotCacheStore.loadCodex())
             }.value

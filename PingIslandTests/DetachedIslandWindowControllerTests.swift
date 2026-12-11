@@ -1762,6 +1762,30 @@ final class DetachedIslandWindowControllerTests: XCTestCase {
         XCTAssertTrue(controller.isBubbleVisibleForTesting)
     }
 
+    func testFloatingSessionListShortcutPinsActivePreviewPastInitialTimeout() async throws {
+        let viewModel = makeViewModel()
+        let sessionMonitor = makeSessionMonitor()
+        sessionMonitor.instances = [makeSession(id: "working", phase: .processing)]
+        let controller = DetachedIslandWindowController(
+            viewModel: viewModel, sessionMonitor: sessionMonitor, onClose: {}
+        )
+        controller.bubbleHoverGraceDelay = 0.08
+        defer { controller.dismiss() }
+        controller.present(atPetAnchor: CGPoint(x: 1200, y: 220))
+        controller.simulatePetTapForTesting()
+        XCTAssertEqual(controller.currentExpandedRoute, .hoverDashboard)
+
+        NotificationCenter.default.post(name: .pingIslandOpenSessionListShortcut, object: nil)
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(controller.renderedBubbleStateForTesting, .pinned)
+        XCTAssertEqual(controller.currentExpandedRoute, .sessionList)
+        XCTAssertTrue(controller.isBubbleVisibleForTesting)
+
+        NotificationCenter.default.post(name: .pingIslandOpenSessionListShortcut, object: nil)
+        try await Task.sleep(for: .milliseconds(260))
+        XCTAssertEqual(controller.renderedBubbleStateForTesting, .hidden)
+    }
+
     func testOutsideBubbleClickHidesPinnedBubble() {
         let viewModel = makeViewModel()
         let sessionMonitor = makeSessionMonitor()

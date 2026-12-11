@@ -22,6 +22,8 @@ actor SessionLauncher {
     nonisolated private static let ideSessionActivationDelayNanoseconds: UInt64 = 1_000_000_000
     nonisolated private static let ideWindowReadyPollNanoseconds: UInt64 = 50_000_000
 
+    private var antigravityNavigation: Task<Bool, Never>?
+
     private init() {}
 
     func activate(_ session: SessionState) async -> Bool {
@@ -370,10 +372,18 @@ actor SessionLauncher {
                NSRunningApplication.runningApplications(withBundleIdentifier: bundle)
                    .first(where: { !$0.isTerminated })?.processIdentifier
            }) {
-            let opened = await AntigravityConversationNavigator.open(conversation, processIdentifier: pid)
+            let previous = antigravityNavigation
+            previous?.cancel()
+            let navigation = Task {
+                _ = await previous?.value
+                guard !Task.isCancelled else { return false }
+                return await AntigravityConversationNavigator.open(conversation, processIdentifier: pid)
+            }
+            antigravityNavigation = navigation
+            let opened = await navigation.value
             await FocusDiagnosticsStore.shared.record(
-                opened ? "SessionLauncher antigravity conversation opened"
-                       : "SessionLauncher antigravity conversation link unavailable"
+                opened ? "SessionLauncher antigravity conversation route verified"
+                       : "SessionLauncher antigravity conversation route unverified"
             )
         }
         return true

@@ -1,4 +1,5 @@
 import XCTest
+import SQLite3
 @testable import Ping_Island
 
 final class AntigravityIntegrationTests: XCTestCase {
@@ -163,5 +164,32 @@ final class AntigravityIntegrationTests: XCTestCase {
                     origin + "/c/not-an-id", "https://name@127.0.0.1:46123" + path] {
             XCTAssertNil(AntigravityConversationNavigator.conversationID(in: try XCTUnwrap(URL(string: url))))
         }
+
+        let other = try XCTUnwrap(UUID(uuidString: "5f1b0b34-749b-4f7a-b396-d51ebcc98fae"))
+        let split = try XCTUnwrap(URL(string: origin + path + "?focused=\(other.uuidString.lowercased())"))
+        XCTAssertEqual(AntigravityConversationNavigator.conversationID(in: split), conversation)
+        XCTAssertEqual(AntigravityConversationNavigator.focusedConversationID(in: split), other)
+    }
+
+    func testConversationSearchUsesOnlyUniqueLocalTitles() throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let folder = home.appendingPathComponent(".gemini/antigravity")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        var database: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(folder.appendingPathComponent("conversation_summaries.db").path, &database), SQLITE_OK)
+        defer { sqlite3_close(database) }
+        let first = try XCTUnwrap(UUID(uuidString: "f98d05a2-59cf-4426-8bc5-d63c10bc8f42"))
+        let second = try XCTUnwrap(UUID(uuidString: "5f1b0b34-749b-4f7a-b396-d51ebcc98fae"))
+        let create = """
+            CREATE TABLE conversation_summaries (conversation_id TEXT PRIMARY KEY, title TEXT);
+            INSERT INTO conversation_summaries VALUES ('\(first.uuidString.lowercased())', ' Example chat ');
+            """
+        XCTAssertEqual(sqlite3_exec(database, create, nil, nil, nil), SQLITE_OK)
+        XCTAssertEqual(AntigravityConversationNavigator.uniqueTitle(for: first, home: home), "Example chat")
+        XCTAssertNil(AntigravityConversationNavigator.uniqueTitle(for: second, home: home))
+        let duplicate = "INSERT INTO conversation_summaries VALUES ('\(second.uuidString.lowercased())', 'example chat');"
+        XCTAssertEqual(sqlite3_exec(database, duplicate, nil, nil, nil), SQLITE_OK)
+        XCTAssertNil(AntigravityConversationNavigator.uniqueTitle(for: first, home: home))
     }
 }

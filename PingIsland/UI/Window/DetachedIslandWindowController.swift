@@ -652,8 +652,19 @@ final class DetachedIslandWindowController: NSWindowController, NSWindowDelegate
                 self?.handleManualAttentionChange()
                 self?.handleCompletionNotificationChange(instances)
                 self?.reconcileHighlightedSessionState()
+                guard self?.interactionModel.bubbleState != .pinned else { return }
                 self?.reconcileBubbleStateWithAvailableContent()
                 self?.scheduleWindowSizeUpdate()
+            }
+            .store(in: &cancellables)
+
+        sessionMonitor.sessionListUpdates
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                guard let self, interactionModel.bubbleState == .pinned else { return }
+                reconcileBubbleStateWithAvailableContent()
+                scheduleWindowSizeUpdate()
             }
             .store(in: &cancellables)
 

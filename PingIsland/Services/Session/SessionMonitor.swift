@@ -14,12 +14,19 @@ import Foundation
 class SessionMonitor: ObservableObject {
     @Published var instances: [SessionState] = []
     @Published var pendingInstances: [SessionState] = []
-    @Published private var expiredPromptInstances: [SessionState] = []
+    @Published private var sessionListWithExpiredPrompts: [SessionState]?
     @Published private(set) var claudeUsageSnapshot: ClaudeUsageSnapshot?
     @Published private(set) var codexUsageSnapshot: CodexUsageSnapshot?
 
     var sessionListInstances: [SessionState] {
-        instances + expiredPromptInstances
+        sessionListWithExpiredPrompts ?? instances
+    }
+
+    var sessionListUpdates: AnyPublisher<[SessionState], Never> {
+        $instances.combineLatest($sessionListWithExpiredPrompts)
+            .map { visibleSessions, fullList in fullList ?? visibleSessions }
+            .removeDuplicates()
+            .eraseToAnyPublisher()
     }
 
     nonisolated static var isRunningUnderXCTest: Bool {
@@ -883,13 +890,12 @@ class SessionMonitor: ObservableObject {
     private func refreshVisibleSessions() {
         let now = Date()
         var visibleSessions: [SessionState] = []
-        var expiredPrompts: [SessionState] = []
         var nextExpiry: Date?
+        let fullList = filteredVisibleSessions(from: allSessions)
 
-        for session in filteredVisibleSessions(from: allSessions) {
+        for session in fullList {
             if let deadline = session.promptPresentationDeadline {
                 if deadline <= now {
-                    expiredPrompts.append(session)
                     continue
                 }
                 nextExpiry = min(nextExpiry ?? deadline, deadline)
@@ -905,8 +911,9 @@ class SessionMonitor: ObservableObject {
         if visibleSessions != instances {
             instances = visibleSessions
         }
-        if expiredPrompts != expiredPromptInstances {
-            expiredPromptInstances = expiredPrompts
+        let listWithExpiredPrompts = visibleSessions.count == fullList.count ? nil : fullList
+        if listWithExpiredPrompts != sessionListWithExpiredPrompts {
+            sessionListWithExpiredPrompts = listWithExpiredPrompts
         }
         if pendingSessions != pendingInstances {
             pendingInstances = pendingSessions

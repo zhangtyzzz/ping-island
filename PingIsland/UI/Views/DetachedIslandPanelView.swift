@@ -182,7 +182,7 @@ enum DetachedIslandContentModel {
             return IslandExpandedRouteResolver.highestPriorityAttentionSession(from: sessions) != nil
                 || !IslandExpandedRouteResolver.activePreviewSessions(from: sessions).isEmpty
         case .pinnedList:
-            return !sortedSessions(from: sessions).isEmpty
+            return !sessions.isEmpty
         }
     }
 
@@ -222,8 +222,7 @@ enum DetachedIslandContentModel {
         switch route {
         case .sessionList:
             let width = min(widthLimit, 448)
-            let sorted = sortedSessions(from: sessions)
-            let estimatedHeight = sessionListEstimatedHeight(for: sorted)
+            let estimatedHeight = sessionListEstimatedHeight(for: sessions)
             let height = min(
                 viewModel.screenRect.height - 160,
                 max(96, estimatedHeight + additionalFooterHeight)
@@ -631,16 +630,16 @@ struct DetachedIslandPanelView: View {
     let onCompletionNotificationHoverChanged: (Bool) -> Void
     let onDismissCompletionNotification: () -> Void
 
-    private var sortedSessions: [SessionState] {
-        DetachedIslandContentModel.sortedSessions(from: sessionMonitor.instances)
+    private var bubbleSessions: [SessionState] {
+        bubbleContentMode == .pinnedList ? sessionMonitor.sessionListInstances : sessionMonitor.instances
     }
 
     private var representativeSession: SessionState? {
-        DetachedIslandContentModel.representativeSession(from: sortedSessions)
+        DetachedIslandContentModel.representativeSession(from: sessionMonitor.instances)
     }
 
     private var activeCount: Int {
-        DetachedIslandContentModel.activeCount(from: sortedSessions)
+        DetachedIslandContentModel.activeCount(from: sessionMonitor.instances)
     }
 
     private var bubbleContentMode: DetachedIslandBubbleContentMode? {
@@ -650,7 +649,7 @@ struct DetachedIslandPanelView: View {
     private var bubbleRoute: IslandExpandedRoute? {
         guard let bubbleContentMode else { return nil }
         return DetachedIslandContentModel.route(
-            for: sortedSessions,
+            for: bubbleSessions,
             viewModel: viewModel,
             mode: bubbleContentMode,
             activeCompletionNotification: bubbleViewState.activeCompletionNotification
@@ -659,7 +658,7 @@ struct DetachedIslandPanelView: View {
 
     private var layout: DetachedIslandWindowLayout {
         DetachedIslandContentModel.layout(
-            for: sortedSessions,
+            for: bubbleSessions,
             viewModel: viewModel,
             bubbleState: bubbleViewState.renderedBubbleState,
             bubblePlacement: interactionModel.bubblePlacement,
@@ -705,7 +704,7 @@ struct DetachedIslandPanelView: View {
     }
 
     private var compactMascotKind: MascotKind {
-        settings.mascotKind(for: IslandMascotResolver.sourceSession(from: sortedSessions)?.mascotClient)
+        settings.mascotKind(for: IslandMascotResolver.sourceSession(from: sessionMonitor.instances)?.mascotClient)
     }
 
     private var compactMascotStatus: MascotStatus {
@@ -719,6 +718,7 @@ struct DetachedIslandPanelView: View {
     }
 
     var body: some View {
+        let layout = layout
         ZStack(alignment: .topLeading) {
             if let bubbleFrame = layout.bubbleFrame,
                let bubbleContentMode,

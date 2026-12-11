@@ -49,9 +49,11 @@ enum UsageSummaryPresenter {
     }
 
     nonisolated static func preferredBatteryWindow(for provider: UsageSummaryProvider) -> UsageSummaryWindow? {
-        provider.windows.first { window in
-            isSevenDayWindowLabel(window.label)
-        } ?? provider.windows.last
+        let weekly = provider.windows.filter { isSevenDayWindowLabel($0.label) }
+        if provider.id == "antigravity" {
+            return (weekly.isEmpty ? provider.windows : weekly).min { $0.remainingPercentage < $1.remainingPercentage }
+        }
+        return weekly.first ?? provider.windows.last
     }
 
     nonisolated static func sevenDayWindow(
@@ -86,6 +88,7 @@ enum UsageSummaryPresenter {
     nonisolated static func providers(
         claudeSnapshot: ClaudeUsageSnapshot?,
         codexSnapshot: CodexUsageSnapshot?,
+        antigravitySnapshot: AntigravityQuotaSnapshot? = nil,
         mode: UsageValueMode,
         now: Date = .now,
         locale: Locale = .current
@@ -152,6 +155,25 @@ enum UsageSummaryPresenter {
                         windows: windows
                     )
                 )
+            }
+        }
+
+        if let antigravitySnapshot {
+            let windows = antigravitySnapshot.currentWindows(at: now).map { window in
+                let used = 100 - window.remaining
+                return UsageSummaryWindow(
+                    id: "antigravity-\(window.id)",
+                    label: "\(window.cadence) · \(window.group)",
+                    valueText: valueText(for: used, mode: mode, locale: locale),
+                    resetText: resetText(for: window.resetsAt, now: now, locale: locale),
+                    resetsAt: window.resetsAt,
+                    severity: severity(forUsedPercentage: used),
+                    remainingPercentage: window.remaining
+                )
+            }
+            if !windows.isEmpty {
+                let title = locale.language.languageCode?.identifier == "zh" ? "反重力" : "Antigravity"
+                providers.append(UsageSummaryProvider(id: "antigravity", title: title, windows: windows))
             }
         }
 

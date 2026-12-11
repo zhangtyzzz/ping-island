@@ -124,6 +124,7 @@ struct NotchView: View {
         UsageSummaryPresenter.providers(
             claudeSnapshot: sessionMonitor.claudeUsageSnapshot,
             codexSnapshot: sessionMonitor.codexUsageSnapshot,
+            antigravitySnapshot: sessionMonitor.antigravityQuotaSnapshot,
             mode: openedHeaderUsageValueMode,
             locale: settings.locale
         )

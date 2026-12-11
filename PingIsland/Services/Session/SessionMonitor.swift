@@ -17,6 +17,7 @@ class SessionMonitor: ObservableObject {
     @Published private var sessionListWithExpiredPrompts: [SessionState]?
     @Published private(set) var claudeUsageSnapshot: ClaudeUsageSnapshot?
     @Published private(set) var codexUsageSnapshot: CodexUsageSnapshot?
+    @Published private(set) var antigravityQuotaSnapshot: AntigravityQuotaSnapshot?
 
     var sessionListInstances: [SessionState] {
         sessionListWithExpiredPrompts ?? instances
@@ -361,6 +362,7 @@ class SessionMonitor: ObservableObject {
             }
             guard !Task.isCancelled, AppSettings.showUsage else { return }
 
+            async let antigravityQuota = AntigravityQuotaLoader.shared.refresh()
             let (cachedClaudeSnapshot, cachedCodexSnapshot) = await Task.detached(priority: .utility) {
                 (UsageSnapshotCacheStore.loadClaude(), UsageSnapshotCacheStore.loadCodex())
             }.value
@@ -417,6 +419,11 @@ class SessionMonitor: ObservableObject {
             }
             self.handleUsageSoundTransition()
             self.syncCodexThreadDiscovery(using: self.codexUsageSnapshot)
+            let quota = await antigravityQuota
+            guard !Task.isCancelled, AppSettings.showUsage else { return }
+            if self.antigravityQuotaSnapshot != quota {
+                self.antigravityQuotaSnapshot = quota
+            }
         }
     }
 

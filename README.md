@@ -142,6 +142,7 @@ Ping Island focuses on the moments that actually interrupt coding flow, then kee
 - **Claude Code auto-approve** - Turn on per-session auto-approval when you want Claude Code to stop pausing on every permission request.
 - **One-click return** - Jump back to the right iTerm2, Ghostty, Terminal.app, tmux pane, or IDE window.
 - **SSH terminal support** - Bootstrap a remote PingIslandBridge over SSH, rewrite remote hooks to point back at your Mac, forward remote Codex app-server activity and usage snapshots, and keep remote terminal activity visible in the same local Island UI.
+- **Antigravity quota and tokens** - The usage strip shows quota from the signed-in [Antigravity CLI](https://antigravity.google/docs/cli/commands/usage/). Statistics reads local Antigravity conversation databases for input, replies, cache reads, and reasoning. The token ranges use the local calendar, with weeks starting on Monday.
 - **Multi-agent coverage** - Track Claude Code, Codex, Gemini CLI, Antigravity CLI, Hermes Agent, Pi Agent, Oh My Pi (OMP), Qwen Code, Kimi CLI, OpenClaw, OpenCode, Cursor, Qoder IDE, Qoder CN IDE, CodeBuddy, WorkBuddy, GitHub Copilot, and other compatible sessions in one place.
 - **OpenClaw gateway support** - Follow OpenClaw sessions from managed internal hooks, then refill the conversation from OpenClaw's local session transcripts so the Island UI can show the actual back-and-forth instead of a single inbound message.
 - **Codex hook + app-server sync** - Support Codex CLI hooks, live app-server threads, and rollout parsing fallback when needed.

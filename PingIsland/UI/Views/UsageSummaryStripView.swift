@@ -68,8 +68,8 @@ struct UsageSummaryStripView: View {
                     .font(.system(size: 9, weight: .bold, design: .monospaced))
                     .foregroundColor(.white.opacity(0.62))
 
-                switch displayStyle {
-                case .preferredBattery:
+                switch (displayStyle, provider.id == "antigravity") {
+                case (.preferredBattery, _), (_, true):
                     if let window = UsageSummaryPresenter.preferredBatteryWindow(for: provider) {
                         batteryWindowSection(
                             provider: provider,
@@ -77,7 +77,7 @@ struct UsageSummaryStripView: View {
                             detailWindows: provider.windows
                         )
                     }
-                case .battery:
+                case (.battery, false):
                     ForEach(provider.windows, id: \.id) { window in
                         batteryWindowSection(
                             provider: provider,
@@ -85,7 +85,7 @@ struct UsageSummaryStripView: View {
                             detailWindows: [window]
                         )
                     }
-                case .numeric:
+                case (.numeric, false):
                     ForEach(provider.windows, id: \.id) { window in
                         numericWindowSection(window)
                     }
@@ -142,7 +142,7 @@ struct UsageSummaryStripView: View {
         let helpText = UsageSummaryPresenter.remainingHelpText(for: detailProvider, locale: locale)
 
         return HStack(spacing: 4) {
-            Text(window.label)
+            Text(provider.id == "antigravity" ? String(window.label.prefix(while: { !$0.isWhitespace })) : window.label)
                 .font(.system(size: 9, weight: .bold, design: .monospaced))
                 .foregroundColor(.white.opacity(0.4))
 

@@ -123,4 +123,31 @@ final class AntigravityIntegrationTests: XCTestCase {
         XCTAssertEqual(clientInfo.badgeLabel(for: .gemini), "Antigravity CLI")
         XCTAssertEqual(MascotKind(clientInfo: clientInfo, provider: .gemini), .gemini)
     }
+
+    func testDesktopNavigationRequiresLocalDesktopOwnership() throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let conversation = "f98d05a2-59cf-4426-8bc5-d63c10bc8f42"
+        func createDatabase(in client: String) throws {
+            let directory = home.appendingPathComponent(".gemini/\(client)/conversations")
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try Data().write(to: directory.appendingPathComponent("\(conversation).db"))
+        }
+        let client = SessionClientInfo(kind: .custom, profileID: "antigravity", threadSource: "antigravity-hooks")
+        var session = SessionState(sessionId: conversation, cwd: "/workspace", provider: .gemini, clientInfo: client)
+
+        XCTAssertFalse(SessionLauncher.shouldActivateAntigravityDesktop(for: session, home: home))
+        try createDatabase(in: "antigravity")
+        XCTAssertTrue(SessionLauncher.shouldActivateAntigravityDesktop(for: session, home: home))
+
+        session.tty = "/dev/ttys001"
+        XCTAssertFalse(SessionLauncher.shouldActivateAntigravityDesktop(for: session, home: home))
+        session.tty = nil
+        session.clientInfo.remoteHost = "example.test"
+        XCTAssertFalse(SessionLauncher.shouldActivateAntigravityDesktop(for: session, home: home))
+        session.clientInfo = client
+
+        try createDatabase(in: "antigravity-cli")
+        XCTAssertFalse(SessionLauncher.shouldActivateAntigravityDesktop(for: session, home: home))
+    }
 }

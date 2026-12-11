@@ -17,6 +17,7 @@ actor SessionLauncher {
     static let shared = SessionLauncher()
 
     nonisolated private static let logger = Logger(subsystem: "com.wudanwu.pingisland", category: "SessionLauncher")
+    nonisolated private static let antigravityDesktopBundleIdentifier = "com.google.antigravity"
     nonisolated private static let ideWindowRoutingDelayNanoseconds: UInt64 = 250_000_000
     nonisolated private static let ideSessionActivationDelayNanoseconds: UInt64 = 1_000_000_000
     nonisolated private static let ideWindowReadyPollNanoseconds: UInt64 = 50_000_000
@@ -49,6 +50,11 @@ actor SessionLauncher {
 
         if await activateClaudeDesktopSessionTab(session) {
             Self.logger.debug("Activated session \(session.sessionId, privacy: .public) via Claude Desktop tab deep link")
+            return true
+        }
+
+        if Self.shouldActivateAntigravityDesktop(for: session),
+           await activateClientFallbackApplication(bundleIdentifier: Self.antigravityDesktopBundleIdentifier) {
             return true
         }
 
@@ -329,6 +335,31 @@ actor SessionLauncher {
 
     private func allowsAppFallback(for session: SessionState) -> Bool {
         Self.allowsAppFallback(provider: session.provider, clientInfo: session.clientInfo)
+    }
+
+    nonisolated static func shouldActivateAntigravityDesktop(
+        for session: SessionState,
+        home: URL = FileManager.default.homeDirectoryForCurrentUser
+    ) -> Bool {
+        guard session.provider == .gemini, !session.isRemoteSession, !session.isInTmux else { return false }
+        let client = session.clientInfo
+        let owner = client.terminalBundleIdentifier ?? client.bundleIdentifier
+        if owner?.lowercased() == antigravityDesktopBundleIdentifier { return true }
+        guard client.profileID == "antigravity" || client.threadSource?.lowercased() == "antigravity-hooks",
+              owner == nil, session.tty == nil, client.terminalTTY == nil,
+              client.terminalSessionIdentifier == nil, client.iTermSessionIdentifier == nil,
+              let conversation = UUID(uuidString: session.sessionId) else { return false }
+
+        let gemini = home.appendingPathComponent(".gemini")
+        let conversationFile = "\(conversation.uuidString.lowercased()).db"
+        func hasDatabase(_ client: String) -> Bool {
+            let database = gemini.appendingPathComponent("\(client)/conversations/\(conversationFile)")
+            return FileManager.default.fileExists(atPath: database.path)
+        }
+
+        // The shared hook profile is also used for desktop events. Confirm ownership
+        // without opening the database or redirecting an existing terminal session.
+        return hasDatabase("antigravity") && !hasDatabase("antigravity-cli")
     }
 
     /// Claude Desktop hosts each Claude Code session in its own tab, and only a deep link

@@ -672,9 +672,10 @@ final class DetachedIslandWindowController: NSWindowController, NSWindowDelegate
             }
             .store(in: &cancellables)
 
-        Publishers.CombineLatest3(
+        Publishers.CombineLatest4(
             sessionMonitor.$claudeUsageSnapshot,
             sessionMonitor.$codexUsageSnapshot,
+            sessionMonitor.$antigravityQuotaSnapshot,
             AppSettings.shared.$showUsage
         )
         .dropFirst()
@@ -896,6 +897,7 @@ final class DetachedIslandWindowController: NSWindowController, NSWindowDelegate
             let providers = UsageSummaryPresenter.providers(
                 claudeSnapshot: sessionMonitor.claudeUsageSnapshot,
                 codexSnapshot: sessionMonitor.codexUsageSnapshot,
+                antigravitySnapshot: sessionMonitor.antigravityQuotaSnapshot,
                 mode: AppSettings.usageValueMode,
                 locale: AppSettings.shared.locale
             )

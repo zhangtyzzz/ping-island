@@ -16,6 +16,11 @@
 "主题与提示音" = "Themes and sounds";
 "Hooks 与 IDE 扩展" = "Hooks and IDE extensions";
 "版本与更新" = "Version and updates";
+"反重力 Token 用量" = "Antigravity token usage";
+"已捕获会话的 Token 记录" = "Token records for captured sessions";
+"已处理 Token" = "Tokens processed";
+"包含缓存读取的会话 Token" = "Session tokens including cache reads";
+"输入 %@ / 输出 %@ / 缓存重读 %@ / 推理 %@" = "Input %@ / Output %@ / Cache reads %@ / Reasoning %@";
 
 "系统" = "System";
 "登录时打开" = "Launch at login";

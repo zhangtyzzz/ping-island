@@ -184,7 +184,9 @@ actor CodexSpendHistoryLoader {
                 guard let stamp = object["timestamp"] as? String,
                       let date = dateParser.date(from: stamp) ?? wholeSeconds.date(from: stamp) else { return }
                 let legacy = payload["info"] as? [String: Any]
-                guard let usage = Self.usage(modern ? payload["usage"] : legacy?["last_token_usage"]) else { return }
+                guard let usage = Self.usage(modern ? payload["usage"] : legacy?["last_token_usage"]),
+                      usage.inputTokens <= 100_000_000,
+                      usage.outputTokens <= 100_000_000 else { return }
                 let total = Self.usage(modern ? payload["thread_token_usage"] : legacy?["total_token_usage"])
                 let mirror = total.map { CounterPair(total: $0, last: usage) }
                 let responseID = modern ? (payload["response_id"] as? String) : nil
@@ -312,10 +314,7 @@ private struct CodexCompressedRollout {
             if offset == input.count {
                 input = try file.read(upToCount: chunkSize) ?? Data()
                 offset = 0
-                if input.isEmpty {
-                    guard frameRemaining == 0 else { throw CocoaError(.fileReadCorruptFile) }
-                    return Data()
-                }
+                if input.isEmpty, frameRemaining == 0 { return Data() }
             }
             let available = input.count
             let position = offset
@@ -329,6 +328,10 @@ private struct CodexCompressedRollout {
             }
             guard ZSTD_isError(result.0) == 0 else { throw CocoaError(.fileReadCorruptFile) }
             (frameRemaining, offset, written) = result
+            if input.isEmpty, written == 0 {
+                guard frameRemaining == 0 else { throw CocoaError(.fileReadCorruptFile) }
+                return Data()
+            }
         }
         data.count = written
         return data

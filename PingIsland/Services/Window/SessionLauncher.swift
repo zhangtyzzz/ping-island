@@ -1708,7 +1708,7 @@ actor SessionLauncher {
 
         let deadline = DispatchTime.now().uptimeNanoseconds + timeoutNanoseconds
 
-        while true {
+        while !Task.isCancelled {
             if await MainActor.run(body: {
                 isIDEWindowReady(forBundleIdentifiers: normalizedBundleIdentifiers)
             }) {
@@ -1723,6 +1723,7 @@ actor SessionLauncher {
             let remaining = deadline - now
             try? await Task.sleep(nanoseconds: min(Self.ideWindowReadyPollNanoseconds, remaining))
         }
+        return false
     }
 
     @MainActor
@@ -1738,10 +1739,8 @@ actor SessionLauncher {
             return true
         }
 
-        for app in runningApps {
-            if hasOnScreenWindow(forProcessIdentifier: Int(app.processIdentifier)) {
-                return true
-            }
+        if hasOnScreenWindow(forProcessIdentifiers: Set(runningApps.map { Int($0.processIdentifier) })) {
+            return true
         }
 
 #if APP_STORE
@@ -1770,14 +1769,14 @@ actor SessionLauncher {
         return applications
     }
 
-    private static func hasOnScreenWindow(forProcessIdentifier processIdentifier: Int) -> Bool {
+    private static func hasOnScreenWindow(forProcessIdentifiers processIdentifiers: Set<Int>) -> Bool {
         guard let windowList = CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String: Any]] else {
             return false
         }
 
         for window in windowList {
             guard let ownerPID = window[kCGWindowOwnerPID as String] as? Int,
-                  ownerPID == processIdentifier,
+                  processIdentifiers.contains(ownerPID),
                   let layer = window[kCGWindowLayer as String] as? Int,
                   layer == 0 else {
                 continue

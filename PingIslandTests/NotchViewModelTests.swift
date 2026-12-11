@@ -55,11 +55,89 @@ final class NotchViewModelTests: XCTestCase {
 
             viewModel.isHovering = true
             viewModel.notchOpen(reason: .notification)
-            viewModel.performDeferredHoverOpenIfNeeded()
+            viewModel.performDeferredHoverOpenIfNeeded(at: CGPoint(x: viewModel.closedScreenRect.midX, y: viewModel.closedScreenRect.midY))
 
             XCTAssertEqual(viewModel.status, .opened)
             XCTAssertEqual(viewModel.openReason, .notification)
             XCTAssertEqual(viewModel.contentType, .instances)
+        }
+    }
+
+    func testDeferredHoverRejectsStalePointerPositionAndPreservesPop() async {
+        await MainActor.run {
+            let viewModel = makeViewModel()
+            viewModel.notchPop()
+            viewModel.isHovering = true
+            viewModel.performDeferredHoverOpenIfNeeded(at: .zero)
+
+            XCTAssertEqual(viewModel.status, .popping)
+            XCTAssertFalse(viewModel.isHovering)
+        }
+    }
+
+    func testDeferredHoverStillOpensWhenPointerRemainsInTrigger() async {
+        await MainActor.run {
+            let viewModel = makeViewModel()
+            viewModel.isHovering = true
+            let bounds = viewModel.closedScreenRect
+            viewModel.performDeferredHoverOpenIfNeeded(at: CGPoint(x: bounds.midX, y: bounds.midY))
+
+            XCTAssertEqual(viewModel.status, .opened)
+            XCTAssertEqual(viewModel.openReason, .hover)
+        }
+    }
+
+    func testPointerExitCollapsesHoverButKeepsExplicitListOpen() async {
+        await MainActor.run {
+            let previous = AppSettings.autoCollapseOnLeave
+            AppSettings.autoCollapseOnLeave = true
+            defer { AppSettings.autoCollapseOnLeave = previous }
+            let viewModel = makeViewModel()
+            let bounds = viewModel.closedScreenRect
+            let pointer = CGPoint(x: bounds.midX, y: bounds.midY)
+
+            viewModel.notchOpen(reason: .hover)
+            viewModel.updatePointerLocation(pointer)
+            viewModel.updatePointerLocation(.zero)
+            XCTAssertEqual(viewModel.status, .closed)
+
+            viewModel.presentSessionList()
+            viewModel.updatePointerLocation(pointer)
+            viewModel.updatePointerLocation(.zero)
+            XCTAssertEqual(viewModel.status, .opened)
+            XCTAssertEqual(viewModel.openReason, .click)
+        }
+    }
+
+    func testFullscreenBrowserClearsHoverWithoutAnEdgeRevealTransition() async {
+        await MainActor.run {
+            var browserHidden = false
+            let viewModel = NotchViewModel(
+                deviceNotchRect: .zero,
+                screenRect: CGRect(x: 0, y: 0, width: 1440, height: 900),
+                windowHeight: 320,
+                hasPhysicalNotch: false,
+                enableEventMonitoring: false,
+                observeSystemEnvironment: false,
+                fullscreenActivityProvider: { _ in false },
+                fullscreenBrowserHiddenProvider: { _ in browserHidden }
+            )
+            let point = CGPoint(x: viewModel.screenRect.midX, y: viewModel.screenRect.maxY - 2)
+            viewModel.notchOpen(reason: .hover)
+            viewModel.updatePointerLocation(point)
+
+            browserHidden = true
+            viewModel.refreshFullscreenPresentationStateForTesting()
+            viewModel.updatePointerLocation(point)
+            XCTAssertEqual(viewModel.status, .closed)
+            XCTAssertFalse(viewModel.isHovering)
+
+            browserHidden = false
+            viewModel.refreshFullscreenPresentationStateForTesting()
+            viewModel.updatePointerLocation(point)
+            viewModel.performDeferredHoverOpenIfNeeded(at: point)
+            XCTAssertEqual(viewModel.status, .opened)
+            XCTAssertEqual(viewModel.openReason, .hover)
         }
     }
 

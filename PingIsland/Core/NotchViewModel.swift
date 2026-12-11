@@ -408,6 +408,8 @@ class NotchViewModel: ObservableObject {
         let shouldHideForFullscreenBrowser = fullscreenBrowserHiddenProvider(screenRect)
         let shouldUseEdgeReveal = shouldUseFullscreenEdgeReveal(isFullscreenActive: isFullscreenActive)
         let shouldUsePhysicalNotchCompact = shouldUsePhysicalNotchCompact(isFullscreenActive: isFullscreenActive)
+        let enteredEdgeReveal = shouldUseEdgeReveal && !isFullscreenEdgeRevealActive
+        let browserBecameHidden = shouldHideForFullscreenBrowser && !isFullscreenBrowserHiddenActive
 
         if shouldHideForFullscreenBrowser != isFullscreenBrowserHiddenActive {
             isFullscreenBrowserHiddenActive = shouldHideForFullscreenBrowser
@@ -415,22 +417,14 @@ class NotchViewModel: ObservableObject {
 
         applyPhysicalNotchFullscreenState(shouldUsePhysicalNotchCompact)
 
-        guard shouldUseEdgeReveal != isFullscreenEdgeRevealActive else { return }
-        isFullscreenEdgeRevealActive = shouldUseEdgeReveal
-
-        if shouldUseEdgeReveal {
-            hoverTimer?.cancel()
-            hoverTimer = nil
-            isHovering = false
-            if status == .opened {
-                notchClose()
-            }
+        if shouldUseEdgeReveal != isFullscreenEdgeRevealActive {
+            isFullscreenEdgeRevealActive = shouldUseEdgeReveal
         }
 
-        if shouldHideForFullscreenBrowser {
+        if enteredEdgeReveal || browserBecameHidden {
             hoverTimer?.cancel()
             hoverTimer = nil
-            isHovering = false
+            if isHovering { isHovering = false }
             if status == .opened {
                 notchClose()
             }
@@ -485,9 +479,9 @@ class NotchViewModel: ObservableObject {
         guard let events else { return }
 
         events.mouseLocation
-            .throttle(for: .milliseconds(50), scheduler: DispatchQueue.main, latest: true)
+            .removeDuplicates()
             .sink { [weak self] location in
-                self?.handleMouseMove(location)
+                self?.updatePointerLocation(location)
             }
             .store(in: &cancellables)
 
@@ -522,8 +516,8 @@ class NotchViewModel: ObservableObject {
     /// The chat session we're currently presenting while the island stays open.
     private var currentChatSession: SessionState?
 
-    private func handleMouseMove(_ location: CGPoint) {
-        guard presentationMode == .docked else { return }
+    func updatePointerLocation(_ location: CGPoint) {
+        guard presentationMode == .docked, !isFullscreenBrowserHiddenActive else { return }
 
         let inNotch = isPointInHoverTrigger(location)
         let inOpened = status == .opened && geometry.isPointInOpenedPanel(location, size: openedSize)
@@ -551,9 +545,9 @@ class NotchViewModel: ObservableObject {
         }
 
         // Start hover timer to auto-expand after a short dwell
-        if isHovering && (status == .closed || status == .popping) {
+        if isHovering && (status == .closed || status == .popping) && detachmentTracking == nil {
             let workItem = DispatchWorkItem { [weak self] in
-                self?.performDeferredHoverOpenIfNeeded()
+                self?.performDeferredHoverOpenIfNeeded(at: NSEvent.mouseLocation)
             }
             hoverTimer = workItem
             DispatchQueue.main.asyncAfter(deadline: .now() + hoverActivationDelay, execute: workItem)
@@ -807,18 +801,28 @@ class NotchViewModel: ObservableObject {
         }
     }
 
-    func performDeferredHoverOpenIfNeeded() {
-        guard isHovering else { return }
+    func performDeferredHoverOpenIfNeeded(at pointerLocation: CGPoint) {
+        hoverTimer = nil
+        guard isHovering, presentationMode == .docked, detachmentTracking == nil,
+              !isFullscreenBrowserHiddenActive else { return }
         guard status == .closed || status == .popping else { return }
+        // Check the actual position in case the pointer moved before AppKit
+        // delivered the next motion event.
+        guard isPointInHoverTrigger(pointerLocation) else {
+            isHovering = false
+            return
+        }
         notchOpen(reason: .hover)
     }
 
     func notchClose() {
-        status = .closed
+        hoverTimer?.cancel()
+        hoverTimer = nil
+        if status != .closed { status = .closed }
         currentChatSession = nil
-        contentType = .instances
-        openedMeasuredHeight = nil
-        isInlineTextInputActive = false
+        if case .chat = contentType { contentType = .instances }
+        if openedMeasuredHeight != nil { openedMeasuredHeight = nil }
+        if isInlineTextInputActive { isInlineTextInputActive = false }
     }
 
     func beginDetachedPresentation(contentType: NotchContentType, playSound: Bool = true) {

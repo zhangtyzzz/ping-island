@@ -111,13 +111,13 @@ struct SessionManualAttentionTracker {
             previousTerminalRoutedPromptKeys = currentTerminalRoutedPromptKeys
         }
 
-        let attentionCandidates = instances.filter { session in
+        let attentionCandidates = instances.lazy.filter { session in
             attentionApprovalIds.contains(session.stableId)
                 || attentionQuestionIds.contains(session.stableId)
                 || attentionTerminalRoutedPromptIds.contains(session.stableId)
         }
 
-        let target = attentionCandidates.sorted(by: attentionSort).first
+        let target = attentionCandidates.min(by: attentionSort)
         markDelayedApprovalNotificationPresentedIfNeeded(for: target)
         // Suppressed edges are still consumed, including delayed auto-approve
         // requests. Going idle later must not replay an old notification.

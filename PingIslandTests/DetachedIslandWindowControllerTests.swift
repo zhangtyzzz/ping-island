@@ -1729,6 +1729,63 @@ final class DetachedIslandWindowControllerTests: XCTestCase {
         wait(for: [bubbleRemainsVisible], timeout: 1.0)
     }
 
+    func testPreviewPointerExitCancelsOnReentryAndClosesOnNextExit() async throws {
+        let previous = AppSettings.autoCollapseOnLeave
+        AppSettings.autoCollapseOnLeave = true
+        defer { AppSettings.autoCollapseOnLeave = previous }
+        let viewModel = makeViewModel()
+        let sessionMonitor = makeSessionMonitor()
+        sessionMonitor.instances = [makeSession(id: "active", phase: .processing)]
+        let controller = DetachedIslandWindowController(
+            viewModel: viewModel, sessionMonitor: sessionMonitor, onClose: {}
+        )
+        controller.bubblePointerExitDelay = 0.03
+        defer { controller.dismiss() }
+        controller.present(atPetAnchor: CGPoint(x: 1200, y: 220))
+        controller.simulatePetTapForTesting()
+        controller.simulateBubbleHoverForTesting(true)
+        controller.simulateBubbleHoverForTesting(false)
+        controller.simulateBubbleHoverForTesting(true)
+        try await Task.sleep(for: .milliseconds(70))
+        XCTAssertTrue(controller.isBubbleVisibleForTesting)
+
+        controller.simulateBubbleHoverForTesting(false)
+        try await Task.sleep(for: .milliseconds(70))
+        XCTAssertFalse(controller.isBubbleVisibleForTesting)
+
+        // Reopening before the earlier fade finishes must keep the newer panel.
+        controller.togglePinnedBubbleForTesting()
+        controller.simulateBubbleHoverForTesting(true)
+        controller.simulateBubbleHoverForTesting(false)
+        try await Task.sleep(for: .milliseconds(260))
+        XCTAssertEqual(controller.renderedBubbleStateForTesting, .pinned)
+        XCTAssertTrue(controller.isBubbleVisibleForTesting)
+    }
+
+    func testFloatingSessionListShortcutPinsActivePreviewPastInitialTimeout() async throws {
+        let viewModel = makeViewModel()
+        let sessionMonitor = makeSessionMonitor()
+        sessionMonitor.instances = [makeSession(id: "working", phase: .processing)]
+        let controller = DetachedIslandWindowController(
+            viewModel: viewModel, sessionMonitor: sessionMonitor, onClose: {}
+        )
+        controller.bubbleHoverGraceDelay = 0.08
+        defer { controller.dismiss() }
+        controller.present(atPetAnchor: CGPoint(x: 1200, y: 220))
+        controller.simulatePetTapForTesting()
+        XCTAssertEqual(controller.currentExpandedRoute, .hoverDashboard)
+
+        NotificationCenter.default.post(name: .pingIslandOpenSessionListShortcut, object: nil)
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(controller.renderedBubbleStateForTesting, .pinned)
+        XCTAssertEqual(controller.currentExpandedRoute, .sessionList)
+        XCTAssertTrue(controller.isBubbleVisibleForTesting)
+
+        NotificationCenter.default.post(name: .pingIslandOpenSessionListShortcut, object: nil)
+        try await Task.sleep(for: .milliseconds(260))
+        XCTAssertEqual(controller.renderedBubbleStateForTesting, .hidden)
+    }
+
     func testOutsideBubbleClickHidesPinnedBubble() {
         let viewModel = makeViewModel()
         let sessionMonitor = makeSessionMonitor()

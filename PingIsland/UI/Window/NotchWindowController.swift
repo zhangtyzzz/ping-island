@@ -75,6 +75,7 @@ class NotchWindowController: NSWindowController {
         // - Closed: capture input while the pointer is over the notch, before mouse-down.
         // - Opened: ignoresMouseEvents = false (buttons inside panel work)
         viewModel.$status
+            .removeDuplicates()
             .receive(on: DispatchQueue.main)
             .sink { [weak self, weak notchWindow, weak viewModel] _ in
                 guard let self, let notchWindow, let viewModel else { return }
@@ -87,6 +88,7 @@ class NotchWindowController: NSWindowController {
             .store(in: &cancellables)
 
         viewModel.$openReason
+            .removeDuplicates()
             .receive(on: DispatchQueue.main)
             .sink { [weak self, weak notchWindow, weak viewModel] _ in
                 guard let self, let notchWindow, let viewModel else { return }
@@ -187,6 +189,7 @@ class NotchWindowController: NSWindowController {
         // Input routing must not wait for the throttled hover/dwell pipeline:
         // global mouse-down monitors observe clicks only after the menu bar receives them.
         EventMonitors.shared.mouseRoutingLocation
+            .removeDuplicates()
             .sink { [weak self, weak notchWindow, weak viewModel] location in
                 guard let self, let notchWindow, let viewModel else { return }
                 self.updateMouseEventHandling(

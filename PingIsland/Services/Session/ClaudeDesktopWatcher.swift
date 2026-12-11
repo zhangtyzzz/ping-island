@@ -207,6 +207,7 @@ actor ClaudeDesktopWatcher {
         metadataURL: URL,
         localSessionId: String
     ) async {
+        var lastMetadataRevision: MetadataRevision?
         while !Task.isCancelled {
             let currentSize = Self.fileSize(at: auditFilePath)
             let lastSize = sessionFileSizes[localSessionId] ?? 0
@@ -258,10 +259,16 @@ actor ClaudeDesktopWatcher {
             }
 
             // End the session when Claude Desktop archives it
-            if let metadata = Self.readMetadata(at: metadataURL), metadata.isArchived {
-                logger.info("Claude Desktop session archived \(sessionId.prefix(8), privacy: .public)")
-                await SessionStore.shared.process(.sessionEnded(sessionId: sessionId))
-                break
+            let revision = Self.MetadataRevision(url: metadataURL)
+            if revision == nil || revision != lastMetadataRevision {
+                if let metadata = Self.readMetadata(at: metadataURL) {
+                    lastMetadataRevision = revision
+                    if metadata.isArchived {
+                        logger.info("Claude Desktop session archived \(sessionId.prefix(8), privacy: .public)")
+                        await SessionStore.shared.process(.sessionEnded(sessionId: sessionId))
+                        break
+                    }
+                }
             }
 
             do {
@@ -273,6 +280,22 @@ actor ClaudeDesktopWatcher {
     }
 
     // MARK: - Helpers
+
+    struct MetadataRevision: Equatable {
+        let inode: UInt64
+        let modifiedAt: Date
+        let size: UInt64
+
+        nonisolated init?(url: URL) {
+            guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
+                  let inode = (attributes[.systemFileNumber] as? NSNumber)?.uint64Value,
+                  let modifiedAt = attributes[.modificationDate] as? Date,
+                  let size = (attributes[.size] as? NSNumber)?.uint64Value else { return nil }
+            self.inode = inode
+            self.modifiedAt = modifiedAt
+            self.size = size
+        }
+    }
 
     struct ResultEntry {
         let isError: Bool

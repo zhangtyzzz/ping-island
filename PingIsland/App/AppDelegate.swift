@@ -6,7 +6,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private var windowManager: WindowManager?
     private var screenObserver: ScreenObserver?
     private let launchConfiguration = AppLaunchConfiguration()
-    private let startupSessionMonitor = SessionMonitor()
+    private let sessionMonitor = SessionMonitor()
     private let globalShortcutManager = GlobalShortcutManager.shared
     private var shouldPresentSettingsAfterOnboarding = false
     private var shouldRunHookWalkthroughAfterOnboarding = false
@@ -69,7 +69,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         if launchFlow.shouldStartMonitoringImmediately {
             // Keep hook and app-server ingestion alive even when first-run onboarding
             // defers the initial Island window.
-            startupSessionMonitor.startMonitoring()
+            sessionMonitor.startMonitoring()
         }
 
         if launchFlow.shouldCreateInitialIslandWindow {
@@ -195,7 +195,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     @MainActor
     private func startWindowManagerIfNeeded() {
         if windowManager == nil {
-            windowManager = WindowManager()
+            windowManager = WindowManager(sessionMonitor: sessionMonitor)
         }
         _ = windowManager?.setupNotchWindow()
     }
@@ -205,7 +205,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         UserIdleAutoProtection.shared.stop()
         SessionKeepAwakeController.shared.stop()
         if !launchConfiguration.isRunningTests {
-            startupSessionMonitor.stopMonitoring()
+            sessionMonitor.stopMonitoring()
         }
         Task {
             await TelemetryService.shared.stop()

@@ -39,6 +39,7 @@ class SessionMonitor: ObservableObject {
     private var hasStarted = false
     private var allSessions: [SessionState] = []
     private var usageRefreshTask: Task<Void, Never>?
+    private var lastUsageRefresh: ContinuousClock.Instant?
     private var maintenanceTask: Task<Void, Never>?
     private var promptExpiryTask: Task<Void, Never>?
     private var scheduledPromptExpiry: Date?
@@ -56,11 +57,6 @@ class SessionMonitor: ObservableObject {
         self.runtimeCoordinator = runtimeCoordinator
         self.shouldRefreshUsage = !Self.isRunningUnderXCTest
         guard observeSharedState else { return }
-        if shouldRefreshUsage {
-            claudeUsageSnapshot = UsageSnapshotCacheStore.loadClaude()
-            codexUsageSnapshot = UsageSnapshotCacheStore.loadCodex()
-        }
-
         SessionStore.shared.sessionsPublisher
             .receive(on: DispatchQueue.main)
             .sink { [weak self] sessions in
@@ -80,6 +76,16 @@ class SessionMonitor: ObservableObject {
             .store(in: &cancellables)
 
         if shouldRefreshUsage {
+            AppSettings.shared.$showUsage
+                .removeDuplicates()
+                .dropFirst()
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] enabled in
+                    guard enabled, let self else { return }
+                    self.lastUsageRefresh = nil
+                    self.refreshUsageState()
+                }
+                .store(in: &cancellables)
             refreshUsageState()
         }
     }
@@ -341,18 +347,30 @@ class SessionMonitor: ObservableObject {
     }
 
     func refreshUsageState() {
-        guard AppSettings.showUsage else {
-            usageRefreshTask?.cancel()
-            usageRefreshTask = nil
-            return
-        }
-
-        usageRefreshTask?.cancel()
+        guard shouldRefreshUsage, AppSettings.showUsage, usageRefreshTask == nil else { return }
         usageRefreshTask = Task { [weak self] in
             guard let self else { return }
+            defer {
+                if !Task.isCancelled { self.usageRefreshTask = nil }
+            }
+            if let lastUsageRefresh = self.lastUsageRefresh {
+                let nextRefresh = lastUsageRefresh.advanced(by: .seconds(30))
+                if nextRefresh > .now {
+                    try? await ContinuousClock().sleep(until: nextRefresh)
+                }
+            }
+            guard !Task.isCancelled, AppSettings.showUsage else { return }
 
-            let cachedClaudeSnapshot = UsageSnapshotCacheStore.loadClaude()
-            let cachedCodexSnapshot = UsageSnapshotCacheStore.loadCodex()
+            let (cachedClaudeSnapshot, cachedCodexSnapshot) = await Task.detached(priority: .utility) {
+                (UsageSnapshotCacheStore.loadClaude(), UsageSnapshotCacheStore.loadCodex())
+            }.value
+            guard !Task.isCancelled, AppSettings.showUsage else { return }
+            if self.claudeUsageSnapshot == nil, let cachedClaudeSnapshot {
+                self.claudeUsageSnapshot = cachedClaudeSnapshot
+            }
+            if self.codexUsageSnapshot == nil, let cachedCodexSnapshot {
+                self.codexUsageSnapshot = cachedCodexSnapshot
+            }
 
             let claudeSnapshot = await Task.detached(priority: .utility) {
                 try? ClaudeUsageLoader.load()
@@ -362,9 +380,9 @@ class SessionMonitor: ObservableObject {
                 try? CodexUsageLoader.load()
             }.value
 
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, AppSettings.showUsage else { return }
 
-            if let claudeSnapshot {
+            if let claudeSnapshot, claudeSnapshot != cachedClaudeSnapshot {
                 UsageSnapshotCacheStore.saveClaude(claudeSnapshot)
             }
             if let codexSnapshot {
@@ -380,16 +398,23 @@ class SessionMonitor: ObservableObject {
                 )
             }
 
-            self.claudeUsageSnapshot = claudeSnapshot ?? cachedClaudeSnapshot
+            guard !Task.isCancelled, AppSettings.showUsage else { return }
+            self.lastUsageRefresh = .now
+            let preferredClaudeSnapshot = claudeSnapshot ?? cachedClaudeSnapshot
+            if self.claudeUsageSnapshot != preferredClaudeSnapshot {
+                self.claudeUsageSnapshot = preferredClaudeSnapshot
+            }
             let preferredCodexSnapshot = CodexUsageSnapshot.newest([
                 self.codexUsageSnapshot,
                 codexSnapshot,
                 cachedCodexSnapshot,
             ])
-            if let preferredCodexSnapshot {
+            if let preferredCodexSnapshot, preferredCodexSnapshot != cachedCodexSnapshot {
                 UsageSnapshotCacheStore.saveCodex(preferredCodexSnapshot)
             }
-            self.codexUsageSnapshot = preferredCodexSnapshot
+            if self.codexUsageSnapshot != preferredCodexSnapshot {
+                self.codexUsageSnapshot = preferredCodexSnapshot
+            }
             self.handleUsageSoundTransition()
             self.syncCodexThreadDiscovery(using: self.codexUsageSnapshot)
         }

@@ -437,7 +437,8 @@ enum CodexUsageLoader {
         return CodexTokenUsage(
             inputTokens: inputTokens,
             outputTokens: outputTokens,
-            totalTokens: totalTokens
+            totalTokens: totalTokens,
+            cachedInputTokens: integer(from: usage["cached_input_tokens"])
         )
     }
 }

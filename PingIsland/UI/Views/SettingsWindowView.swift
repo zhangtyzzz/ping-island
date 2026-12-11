@@ -969,8 +969,10 @@ private final class AgentUsageAnalyticsViewModel: ObservableObject {
         let range = selectedRange
         isRefreshing = true
         refreshTask = Task { [weak self] in
-            async let antigravity = AntigravityTokenUsageLoader.shared.summary()
-            let storedSnapshot = await AgentUsageStore.shared.snapshot(range: range)
+            let now = Date()
+            async let antigravity = AntigravityTokenUsageLoader.shared.summary(now: now)
+            async let codex = CodexSpendHistoryLoader.shared.load(now: now)
+            let storedSnapshot = await AgentUsageStore.shared.snapshot(range: range, now: now, codexHistory: codex)
             let highlightedSessionIDs = Set(
                 storedSnapshot.recentTodaySessions.map(\.sessionID)
                     + [storedSnapshot.topSessionThisWeek?.sessionID].compactMap { $0 }
@@ -1073,18 +1075,22 @@ private struct AgentUsageAnalyticsContent: View {
     private func antigravityTokensCard(_ summary: AntigravityTokenSummary) -> some View {
         SettingsSectionCard(title: "反重力 Token 用量") {
             VStack(spacing: 0) {
-                antigravityTokenLine("今日", totals: summary.today)
+                antigravityTokenLine("今日", totals: summary.today, cost: summary.todayCost)
                 AgentUsageInsetDivider()
-                antigravityTokenLine("本周", totals: summary.week)
+                antigravityTokenLine("本周", totals: summary.week, cost: summary.weekCost)
                 AgentUsageInsetDivider()
-                antigravityTokenLine("本月", totals: summary.month)
+                antigravityTokenLine("本月", totals: summary.month, cost: summary.monthCost)
             }
             .padding(.horizontal, 18)
             .padding(.vertical, 8)
         }
     }
 
-    private func antigravityTokenLine(_ title: String, totals: AntigravityTokenTotals) -> some View {
+    private func antigravityTokenLine(
+        _ title: String,
+        totals: AntigravityTokenTotals,
+        cost: AntigravityCostEstimate
+    ) -> some View {
         AgentUsageOverviewLine(
             icon: "cube.transparent",
             title: title,
@@ -1092,6 +1098,10 @@ private struct AgentUsageAnalyticsContent: View {
             subtitle: AppLocalization.format(
                 "输入 %@ / 输出 %@ / 缓存重读 %@ / 推理 %@",
                 totals.input.formatted(), totals.output.formatted(), totals.cacheRead.formatted(), totals.reasoning.formatted()
+            ),
+            valueCaption: cost.pricedTokens == 0 ? nil : AppLocalization.format(
+                cost.unpricedTokens == 0 ? "约 %@" : "已知模型约 %@",
+                AgentUsageFormat.usd(cost.usd)
             )
         )
     }
@@ -1528,7 +1538,7 @@ private struct AgentUsageTopSessionCard: View {
                     Text(verbatim: AppLocalization.format(
                         "%@ 预估",
                         AgentUsageFormat.compactUSD(
-                            AgentUsageCostEstimator.estimateUSD(for: session.tokenTotals)
+                            session.estimatedUSD ?? AgentUsageCostEstimator.estimateUSD(for: session.tokenTotals)
                         )
                     ))
                         .font(.system(size: 11, weight: .bold, design: .rounded))
@@ -1655,7 +1665,7 @@ private struct AgentUsageSpendFooter: View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(verbatim: AppLocalization.format(
                 "30 天：%@ Tokens",
-                AgentUsageFormat.compactTokenCount(summary.thirtyDays.tokenTotals.resolvedTotal)
+                AgentUsageFormat.compactTokenCount(summary.thirtyDays.tokenTotals.processedTotal)
             ))
                 .font(.system(size: 12, weight: .bold, design: .rounded))
                 .foregroundColor(.white.opacity(0.80))
@@ -1677,7 +1687,7 @@ private struct AgentUsageSpendFooter: View {
     }
 
     private var pricingLabel: some View {
-        Text(appLocalized: AgentUsageCostEstimator.blendedCodexClaudePricing.label)
+        Text(appLocalized: "API 等价 · 反重力单列")
             .font(.system(size: 11, weight: .medium))
             .foregroundColor(.white.opacity(0.42))
             .lineLimit(1)
@@ -1685,7 +1695,7 @@ private struct AgentUsageSpendFooter: View {
     }
 
     private var exactSummaryHelp: String {
-        let tokenText = AgentUsageFormat.integer(summary.thirtyDays.tokenTotals.resolvedTotal)
+        let tokenText = AgentUsageFormat.integer(summary.thirtyDays.tokenTotals.processedTotal)
         let costText = AppLocalization.format("· %@ 预估", AgentUsageFormat.usd(summary.thirtyDays.estimatedUSD))
         return "\(tokenText) \(costText)"
     }
@@ -1712,13 +1722,13 @@ private struct AgentUsageSpendMetricTile: View {
 
             Text(verbatim: AppLocalization.format(
                 "%@ Tokens",
-                AgentUsageFormat.compactTokenCount(metric.tokenTotals.resolvedTotal)
+                AgentUsageFormat.compactTokenCount(metric.tokenTotals.processedTotal)
             ))
                 .font(.system(size: 11, weight: .medium))
                 .foregroundColor(.white.opacity(0.42))
                 .lineLimit(1)
                 .minimumScaleFactor(0.72)
-                .help(AgentUsageFormat.integer(metric.tokenTotals.resolvedTotal))
+                .help(AgentUsageFormat.integer(metric.tokenTotals.processedTotal))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -1878,6 +1888,7 @@ private struct AgentUsageOverviewLine: View {
     let title: String
     let value: String
     let subtitle: String
+    var valueCaption: String? = nil
 
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
@@ -1908,14 +1919,22 @@ private struct AgentUsageOverviewLine: View {
 
             Spacer(minLength: 12)
 
-            Text(verbatim: value)
-                .font(.system(size: 22, weight: .bold, design: .rounded))
-                .foregroundColor(.white.opacity(0.92))
-                .monospacedDigit()
-                .minimumScaleFactor(0.56)
-                .lineLimit(1)
-                .frame(minWidth: 56, idealWidth: 86, alignment: .trailing)
-                .help(value)
+            VStack(alignment: .trailing, spacing: 2) {
+                Text(verbatim: value)
+                    .font(.system(size: 22, weight: .bold, design: .rounded))
+                    .foregroundColor(.white.opacity(0.92))
+                    .monospacedDigit()
+                    .minimumScaleFactor(0.56)
+                    .lineLimit(1)
+                    .help(value)
+                if let valueCaption {
+                    Text(verbatim: valueCaption)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(.white.opacity(0.60))
+                        .lineLimit(1)
+                }
+            }
+            .frame(minWidth: 56, idealWidth: 86, alignment: .trailing)
         }
         .padding(.vertical, 10)
     }

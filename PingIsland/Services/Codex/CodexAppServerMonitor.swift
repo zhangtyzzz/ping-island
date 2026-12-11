@@ -1230,12 +1230,20 @@ actor CodexAppServerMonitor {
 
     func ingestThreadList(_ response: [String: Any]) async {
         guard let data = response["data"] as? [[String: Any]] else { return }
-        let visibleThreads = data.filter { !Self.shouldIgnoreAuxiliaryThread($0) }
+        var visibleThreads: [[String: Any]] = []
+        var auxiliaryThreadIds: [String] = []
+        for thread in data {
+            if Self.shouldIgnoreAuxiliaryThread(thread) {
+                if let threadId = thread["id"] as? String {
+                    auxiliaryThreadIds.append(threadId)
+                }
+            } else {
+                visibleThreads.append(thread)
+            }
+        }
         let visibleThreadIds = Set(visibleThreads.compactMap { $0["id"] as? String })
-        for thread in data where Self.shouldIgnoreAuxiliaryThread(thread) {
-            guard let threadId = thread["id"] as? String,
-                  !visibleThreadIds.contains(threadId) else { continue }
-            await ingestThread(thread)
+        for threadId in auxiliaryThreadIds where !visibleThreadIds.contains(threadId) {
+            await removeAuxiliaryThread(threadId)
         }
         let candidateCounts = Dictionary(
             grouping: visibleThreads.compactMap { thread -> (String, [String: Any])? in
@@ -1251,11 +1259,12 @@ actor CodexAppServerMonitor {
             from: visibleThreads,
             preferredRolloutPaths: rolloutRecoveryCache.canonicalPaths
         )
-        lastThreadDiagnostics = canonicalThreads.map(Self.makeThreadDiagnosticsSnapshot(from:))
+        let diagnostics = canonicalThreads.map(Self.makeThreadDiagnosticsSnapshot(from:))
+        lastThreadDiagnostics = diagnostics
         logger.info(
             "Codex thread list received count=\(data.count, privacy: .public) filtered=\(data.count - visibleThreads.count, privacy: .public) deduplicated=\(visibleThreads.count - canonicalThreads.count, privacy: .public)"
         )
-        for thread in canonicalThreads {
+        for (thread, snapshot) in zip(canonicalThreads, diagnostics) {
             if let threadId = thread["id"] as? String,
                let candidates = candidateCounts[threadId],
                candidates.count > 1 {
@@ -1264,7 +1273,7 @@ actor CodexAppServerMonitor {
                     "Codex duplicate thread normalized threadPrefix=\(String(threadId.prefix(8)), privacy: .public) candidates=\(candidates.count, privacy: .public) selectedPath=\(selectedPath, privacy: .private)"
                 )
             }
-            await ingestThread(thread)
+            await ingestThread(thread, classifiedDiagnostics: snapshot)
         }
         await recoverRecentNotLoadedThreads(canonicalThreads)
     }
@@ -1345,14 +1354,21 @@ actor CodexAppServerMonitor {
         ]
     }
 
-    private func ingestThread(_ thread: [String: Any]) async {
+    private func removeAuxiliaryThread(_ threadId: String) async {
+        logger.notice("Ignoring auxiliary Codex thread=\(threadId, privacy: .public)")
+        await SessionStore.shared.removeCodexAuxiliarySession(sessionId: threadId)
+        await clearRolloutRecoveryState(threadId: threadId)
+        recoveredNotLoadedThreadVersions.removeValue(forKey: threadId)
+        removeThreadDiagnostics(threadId: threadId)
+    }
+
+    private func ingestThread(
+        _ thread: [String: Any],
+        classifiedDiagnostics: ThreadDiagnosticsSnapshot? = nil
+    ) async {
         guard let threadId = thread["id"] as? String else { return }
-        if Self.shouldIgnoreAuxiliaryThread(thread) {
-            logger.notice("Ignoring auxiliary Codex thread=\(threadId, privacy: .public)")
-            await SessionStore.shared.removeCodexAuxiliarySession(sessionId: threadId)
-            await clearRolloutRecoveryState(threadId: threadId)
-            recoveredNotLoadedThreadVersions.removeValue(forKey: threadId)
-            removeThreadDiagnostics(threadId: threadId)
+        if classifiedDiagnostics == nil && Self.shouldIgnoreAuxiliaryThread(thread) {
+            await removeAuxiliaryThread(threadId)
             return
         }
         if (thread["status"] as? [String: Any])?["type"] as? String != "notLoaded" {
@@ -1369,7 +1385,7 @@ actor CodexAppServerMonitor {
             threadId: threadId,
             intervention: pendingRequestsByThread[threadId]?.intervention
         )
-        let diagnostics = Self.makeThreadDiagnosticsSnapshot(from: thread)
+        let diagnostics = classifiedDiagnostics ?? Self.makeThreadDiagnosticsSnapshot(from: thread)
         let lifecycleDates = Self.threadLifecycleDates(from: thread)
         recordThreadDiagnostics(diagnostics)
         let pathPresent = (thread["path"] as? String)?.isEmpty == false
@@ -1513,8 +1529,8 @@ actor CodexAppServerMonitor {
             title: thread["name"] as? String,
             preview: thread["preview"] as? String,
             metadata: [
-                "prompt": sanitizedThreadText(thread["firstUserMessage"] as? String)
-                    ?? sanitizedThreadText(thread["first_user_message"] as? String)
+                "prompt": nonblankThreadPrompt(thread["firstUserMessage"] as? String)
+                    ?? nonblankThreadPrompt(thread["first_user_message"] as? String)
                     ?? "",
                 "session_file_path": sanitizedThreadText(thread["sessionFilePath"] as? String)
                     ?? sanitizedThreadText(thread["rolloutPath"] as? String)
@@ -1526,6 +1542,14 @@ actor CodexAppServerMonitor {
                     ?? ""
             ]
         )
+    }
+
+    private nonisolated static func nonblankThreadPrompt(_ text: String?) -> String? {
+        guard let text,
+              text.unicodeScalars.contains(where: { !CharacterSet.whitespacesAndNewlines.contains($0) }) else {
+            return nil
+        }
+        return text
     }
 
     private static func sanitizedThreadText(_ text: String?) -> String? {

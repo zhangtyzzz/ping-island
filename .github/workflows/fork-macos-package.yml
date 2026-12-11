@@ -1,0 +1,61 @@
+name: Fork macOS Package
+
+on:
+  push:
+    branches: [codex/fork-macos-release]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: macos-15
+    timeout-minutes: 40
+    env:
+      VERSION: 0.33.1
+      BUILD: 86
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Build universal macOS app
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -project PingIsland.xcodeproj \
+            -scheme PingIsland \
+            -configuration Release \
+            -destination 'generic/platform=macOS' \
+            -derivedDataPath "$RUNNER_TEMP/PingIslandBuild" \
+            ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO \
+            MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$BUILD" \
+            SPARKLE_APPCAST_URL= SPARKLE_PUBLIC_ED_KEY= CODE_SIGN_IDENTITY=- \
+            build
+
+      - name: Sign, verify and package
+        shell: bash
+        run: |
+          set -euo pipefail
+          app="$RUNNER_TEMP/PingIslandBuild/Build/Products/Release/Ping Island.app"
+          plist="$app/Contents/Info.plist"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")" = "$VERSION"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$plist")" = "$BUILD"
+          test -z "$(/usr/libexec/PlistBuddy -c 'Print :SUFeedURL' "$plist")"
+          xcrun lipo -verify_arch arm64 x86_64 "$app/Contents/MacOS/PingIsland"
+          xcrun lipo -verify_arch arm64 x86_64 "$app/Contents/MacOS/PingIslandBridge"
+          codesign --force --deep --sign - --preserve-metadata=identifier,entitlements "$app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          mkdir -p "$RUNNER_TEMP/package"
+          cd "$RUNNER_TEMP/package"
+          zip="PingIsland-$VERSION-fork.1-macOS-universal.zip"
+          ditto -c -k --sequesterRsrc --keepParent "$app" "$zip"
+          shasum -a 256 "$zip" > SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ping-island-fork-macos
+          path: ${{ runner.temp }}/package/
+          if-no-files-found: error

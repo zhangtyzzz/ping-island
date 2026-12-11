@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		B37B9C1301BC49C0AD001A01 /* libzstd in Frameworks */ = {isa = PBXBuildFile; productRef = B37B9C1301BC49C0AD001A04 /* libzstd */; };
+		B37B9C1301BC49C0AD001A02 /* libzstd in Frameworks */ = {isa = PBXBuildFile; productRef = B37B9C1301BC49C0AD001A05 /* libzstd */; };
 		A1000000000000000000001B /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = A1000000000000000000001C /* Sparkle */; };
 /* End PBXBuildFile section */
 
@@ -97,6 +99,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				B37B9C1301BC49C0AD001A02 /* libzstd in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -104,6 +107,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				B37B9C1301BC49C0AD001A01 /* libzstd in Frameworks */,
 				A1000000000000000000001B /* Sparkle in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -210,6 +214,7 @@
 			);
 			name = PingIslandAppStore;
 			packageProductDependencies = (
+				B37B9C1301BC49C0AD001A05 /* libzstd */,
 			);
 			productName = PingIsland;
 			productReference = A10000000000000000000022 /* Ping Island.app */;
@@ -233,6 +238,7 @@
 			);
 			name = PingIsland;
 			packageProductDependencies = (
+				B37B9C1301BC49C0AD001A04 /* libzstd */,
 				A1000000000000000000001C /* Sparkle */,
 			);
 			productName = PingIsland;
@@ -276,6 +282,7 @@
 			mainGroup = FD33FD542EDF32D7002A6548;
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
+				B37B9C1301BC49C0AD001A03 /* XCRemoteSwiftPackageReference "zstd" */,
 				A1000000000000000000001D /* XCRemoteSwiftPackageReference "Sparkle" */,
 			);
 			preferredProjectObjectVersion = 77;
@@ -847,6 +854,14 @@
 				minimumVersion = 2.8.1;
 			};
 		};
+		B37B9C1301BC49C0AD001A03 /* XCRemoteSwiftPackageReference "zstd" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/meta/zstd";
+			requirement = {
+				kind = exactVersion;
+				version = 1.5.7;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -854,6 +869,16 @@
 			isa = XCSwiftPackageProductDependency;
 			package = A1000000000000000000001D /* XCRemoteSwiftPackageReference "Sparkle" */;
 			productName = Sparkle;
+		};
+		B37B9C1301BC49C0AD001A04 /* libzstd */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = B37B9C1301BC49C0AD001A03 /* XCRemoteSwiftPackageReference "zstd" */;
+			productName = libzstd;
+		};
+		B37B9C1301BC49C0AD001A05 /* libzstd */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = B37B9C1301BC49C0AD001A03 /* XCRemoteSwiftPackageReference "zstd" */;
+			productName = libzstd;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

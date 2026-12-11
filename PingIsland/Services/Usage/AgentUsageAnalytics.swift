@@ -89,6 +89,14 @@ struct AgentUsageTokenTotals: Codable, Equatable, Sendable {
         total += max(0, other.total)
     }
 
+    nonisolated mutating func subtract(_ other: AgentUsageTokenTotals) {
+        input = max(0, input - other.input)
+        cacheCreation = max(0, cacheCreation - other.cacheCreation)
+        cacheRead = max(0, cacheRead - other.cacheRead)
+        output = max(0, output - other.output)
+        total = max(0, total - other.total)
+    }
+
     /// Input the provider actually bills as new work. Excludes cache reads.
     nonisolated var billableInput: Int {
         input + cacheCreation
@@ -151,21 +159,28 @@ struct AgentUsageSessionRecord: Codable, Equatable, Identifiable, Sendable {
     var title: String?
     var lastActivityAt: Date
     var tokenTotals: AgentUsageTokenTotals
+    var estimatedUSD: Double?
 
     nonisolated var id: String { sessionID }
+
+    nonisolated var isCodexUsage: Bool {
+        ["codex", "codex cli", "chatgpt"].contains(agent.lowercased())
+    }
 
     nonisolated init(
         sessionID: String,
         agent: String,
         title: String? = nil,
         lastActivityAt: Date,
-        tokenTotals: AgentUsageTokenTotals = AgentUsageTokenTotals()
+        tokenTotals: AgentUsageTokenTotals = AgentUsageTokenTotals(),
+        estimatedUSD: Double? = nil
     ) {
         self.sessionID = sessionID
         self.agent = agent
         self.title = Self.nonEmpty(title)
         self.lastActivityAt = lastActivityAt
         self.tokenTotals = tokenTotals
+        self.estimatedUSD = estimatedUSD
     }
 
     nonisolated mutating func recordActivity(agent: String, title: String?, at date: Date) {
@@ -295,6 +310,47 @@ enum AgentUsageCostEstimator {
     ) -> Double {
         pricing.estimateUSD(for: totals)
     }
+
+    /// Standard API rates per million tokens. Long-context rates apply to the
+    /// complete request, so use the input before subtracting cache hits.
+    nonisolated static func codexUSD(for totals: AgentUsageTokenTotals, model: String) -> Double {
+        let model = model.lowercased().replacingOccurrences(of: "openai/", with: "", options: .anchored)
+        let rates: (input: Double, cached: Double, output: Double)
+        switch model {
+        case "gpt-6.2-astra": rates = (8, 0.4, 40)
+        case "gpt-6-astra": rates = (10, 1, 50)
+        case "gpt-6.2-sol", "gpt-6.1-sol": rates = (2, 0.1, 10)
+        case "gpt-6-sol": rates = (2, 0.2, 10)
+        case "gpt-6.1-terra": rates = (1, 0.05, 5)
+        case "gpt-6-luna": rates = (0.1, 0.01, 0.5)
+        case "gpt-5.6-sol", "gpt-5.6": rates = (4, 0.4, 20)
+        case "gpt-5.6-terra": rates = (2, 0.2, 12)
+        case "gpt-5.6-luna": rates = (0.2, 0.02, 1.2)
+        // Auto Review has no standalone public rate, so use the same GPT-5.5
+        // estimate as Tokei. Older rollouts may also omit the model entirely.
+        default: rates = (5, 0.5, 30)
+        }
+        let longContext = totals.contextProcessed > 272_000
+        return (Double(totals.input) * rates.input * (longContext ? 2 : 1)
+            + Double(totals.cacheRead) * rates.cached * (longContext ? 2 : 1)
+            + Double(totals.output) * rates.output * (longContext ? 1.5 : 1)) / 1_000_000
+    }
+
+    nonisolated static func antigravityUSD(for totals: AntigravityTokenTotals, model: String) -> Double? {
+        let model = model.lowercased().replacingOccurrences(of: "google/", with: "", options: .anchored)
+        let rates: (input: Double, cached: Double, output: Double)
+        switch model {
+        case "gemini-4-hydrogen", "gemini-flash-worker-agy": rates = (1.5, 0.075, 7.5)
+        case "gemini-4-neon", "gemini-pro-orchestrator-neon": rates = (3, 0.15, 15)
+        case "gemini-4-carbon", "gemini-4-argon", "gemini-pro-orchestrator",
+            "gemini-pro-orchestrator-argon", "gemini-pro-orchestrator-g1-pro": rates = (4, 0.2, 20)
+        case "gemini-3.5-flash": rates = (1.5, 0.15, 9)
+        case "gemini-3.1-pro-preview", "gemini-3-pro-preview": rates = (2, 0.2, 12)
+        default: return nil
+        }
+        return (Double(totals.input) * rates.input + Double(totals.cacheRead) * rates.cached
+            + Double(totals.output + totals.reasoning) * rates.output) / 1_000_000
+    }
 }
 
 struct AgentUsageDashboardSnapshot: Equatable, Sendable {
@@ -407,74 +463,38 @@ struct AgentUsageDashboardSnapshot: Equatable, Sendable {
     fileprivate nonisolated static func spendSummary(
         now: Date,
         buckets: [String: AgentUsageDailyBucket],
-        calendar: Calendar
+        calendar: Calendar,
+        codexHistory: CodexSpendHistory? = nil
     ) -> AgentUsageSpendSummary {
-        AgentUsageSpendSummary(
-            today: costMetric(range: .today, now: now, buckets: buckets, calendar: calendar),
-            sevenDays: costMetric(range: .sevenDays, now: now, buckets: buckets, calendar: calendar),
-            thirtyDays: costMetric(range: .thirtyDays, now: now, buckets: buckets, calendar: calendar),
-            dailyPoints: dailySpendPoints(now: now, buckets: buckets, calendar: calendar)
-        )
-    }
-
-    private nonisolated static func costMetric(
-        range: AgentUsageRange,
-        now: Date,
-        buckets: [String: AgentUsageDailyBucket],
-        calendar: Calendar
-    ) -> AgentUsageCostMetric {
-        let totals = tokenTotals(
-            for: range.dayCount,
-            now: now,
-            buckets: buckets,
-            calendar: calendar
-        )
-        return AgentUsageCostMetric(
-            range: range,
-            tokenTotals: totals,
-            estimatedUSD: AgentUsageCostEstimator.estimateUSD(for: totals)
-        )
-    }
-
-    private nonisolated static func dailySpendPoints(
-        now: Date,
-        buckets: [String: AgentUsageDailyBucket],
-        calendar: Calendar
-    ) -> [AgentUsageDailySpendPoint] {
         let today = calendar.startOfDay(for: now)
-
-        return (0..<spendDayCount).reversed().compactMap { offset in
-            guard let date = calendar.date(byAdding: .day, value: -offset, to: today) else {
-                return nil
-            }
+        let points: [AgentUsageDailySpendPoint] = (0..<spendDayCount).reversed().compactMap { offset in
+            guard let date = calendar.date(byAdding: .day, value: -offset, to: today) else { return nil }
             let key = AgentUsageStore.dayKey(for: date, calendar: calendar)
             let totals = buckets[key]?.tokenTotals ?? AgentUsageTokenTotals()
+            let codex = codexHistory?.days[key]
+            var remainder = totals
+            if let codex { remainder.subtract(codex.totals) }
             return AgentUsageDailySpendPoint(
                 date: date,
                 tokenTotals: totals,
-                estimatedUSD: AgentUsageCostEstimator.estimateUSD(for: totals)
+                estimatedUSD: (codex?.estimatedUSD ?? 0) + AgentUsageCostEstimator.estimateUSD(for: remainder)
             )
         }
-    }
 
-    private nonisolated static func tokenTotals(
-        for dayCount: Int,
-        now: Date,
-        buckets: [String: AgentUsageDailyBucket],
-        calendar: Calendar
-    ) -> AgentUsageTokenTotals {
-        let today = calendar.startOfDay(for: now)
-        var totals = AgentUsageTokenTotals()
-
-        for offset in 0..<dayCount {
-            guard let date = calendar.date(byAdding: .day, value: -offset, to: today) else {
-                continue
+        func metric(_ range: AgentUsageRange) -> AgentUsageCostMetric {
+            var totals = AgentUsageTokenTotals()
+            var usd = 0.0
+            for point in points.suffix(range.dayCount) {
+                totals.add(point.tokenTotals)
+                usd += point.estimatedUSD
             }
-            let key = AgentUsageStore.dayKey(for: date, calendar: calendar)
-            totals.add(buckets[key]?.tokenTotals ?? AgentUsageTokenTotals())
+            return AgentUsageCostMetric(range: range, tokenTotals: totals, estimatedUSD: usd)
         }
 
-        return totals
+        return AgentUsageSpendSummary(
+            today: metric(.today), sevenDays: metric(.sevenDays),
+            thirtyDays: metric(.thirtyDays), dailyPoints: points
+        )
     }
 
     fileprivate nonisolated static func sessionHighlights(
@@ -502,6 +522,11 @@ struct AgentUsageDashboardSnapshot: Equatable, Sendable {
         for (day, bucket) in buckets where day >= weekStartKey && day <= todayKey {
             for record in bucket.sessionRecords.values {
                 if var existing = weeklySessions[record.sessionID] {
+                    if existing.estimatedUSD != nil || record.estimatedUSD != nil {
+                        let left = existing.estimatedUSD ?? AgentUsageCostEstimator.estimateUSD(for: existing.tokenTotals)
+                        let right = record.estimatedUSD ?? AgentUsageCostEstimator.estimateUSD(for: record.tokenTotals)
+                        existing.estimatedUSD = left + right
+                    }
                     existing.recordTokens(record.tokenTotals)
                     if record.lastActivityAt > existing.lastActivityAt {
                         existing.recordActivity(agent: record.agent, title: record.title, at: record.lastActivityAt)
@@ -542,13 +567,27 @@ struct AgentUsageDashboardSnapshot: Equatable, Sendable {
     }
 }
 
-struct CodexTokenUsage: Codable, Equatable, Sendable {
+struct CodexTokenUsage: Codable, Hashable, Sendable {
     let inputTokens: Int
     let outputTokens: Int
     let totalTokens: Int
+    let cachedInputTokens: Int?
+
+    nonisolated init(inputTokens: Int, outputTokens: Int, totalTokens: Int, cachedInputTokens: Int? = nil) {
+        self.inputTokens = inputTokens
+        self.outputTokens = outputTokens
+        self.totalTokens = totalTokens
+        self.cachedInputTokens = cachedInputTokens
+    }
 
     nonisolated var totals: AgentUsageTokenTotals {
-        AgentUsageTokenTotals(input: inputTokens, output: outputTokens, total: totalTokens)
+        let cached = min(max(0, cachedInputTokens ?? 0), max(0, inputTokens))
+        return AgentUsageTokenTotals(
+            input: inputTokens - cached,
+            cacheRead: cached,
+            output: outputTokens,
+            total: totalTokens - cached
+        )
     }
 }
 
@@ -659,7 +698,7 @@ struct AgentUsageDocument: Codable, Equatable, Sendable {
     /// Bumped when stored token counters change meaning. Version 2 split cache
     /// creation/read out of `input`; anything older holds counters on the merged scale
     /// and cannot be converted, only discarded.
-    nonisolated static let currentSchemaVersion = 2
+    nonisolated static let currentSchemaVersion = 3
 
     var schemaVersion: Int
     var buckets: [String: AgentUsageDailyBucket]
@@ -716,8 +755,8 @@ struct AgentUsageDocument: Codable, Equatable, Sendable {
         migrateTokenLedgerIfNeeded()
     }
 
-    /// Drops token counters recorded on a pre-v2 scale while keeping everything that is
-    /// still valid: session records, tool counts, activity heatmap.
+    /// Before v2 all counters mixed input tiers. In v2 Codex alone still counted
+    /// cache hits as fresh input. Its local history is rebuilt from source logs.
     ///
     /// Baselines are kept rather than deleted. They carry no schema version, which tells
     /// `recordTokenUsage` to re-baseline against the new scale without emitting a delta;
@@ -729,8 +768,12 @@ struct AgentUsageDocument: Codable, Equatable, Sendable {
         }
 
         for (day, var bucket) in buckets {
-            bucket.tokenTotals = AgentUsageTokenTotals()
+            if schemaVersion < 2 { bucket.tokenTotals = AgentUsageTokenTotals() }
             for (sessionID, var record) in bucket.sessionRecords {
+                if schemaVersion >= 2 {
+                    guard record.isCodexUsage else { continue }
+                    bucket.tokenTotals.subtract(record.tokenTotals)
+                }
                 record.tokenTotals = AgentUsageTokenTotals()
                 bucket.sessionRecords[sessionID] = record
             }
@@ -738,6 +781,7 @@ struct AgentUsageDocument: Codable, Equatable, Sendable {
         }
 
         for (sourceKey, var baseline) in tokenBaselines {
+            if schemaVersion >= 2, !sourceKey.hasPrefix("codex|") { continue }
             baseline.totals = AgentUsageTokenTotals()
             baseline.schemaVersion = nil
             tokenBaselines[sourceKey] = baseline
@@ -1008,13 +1052,18 @@ actor AgentUsageStore {
         scheduleSave()
     }
 
-    func snapshot(range: AgentUsageRange, now: Date = Date()) async -> AgentUsageDashboardSnapshot {
+    func snapshot(
+        range: AgentUsageRange,
+        now: Date = Date(),
+        codexHistory: CodexSpendHistory? = nil
+    ) async -> AgentUsageDashboardSnapshot {
         let document = await loadDocument()
         return Self.makeSnapshot(
             range: range,
             document: document,
             now: now,
-            calendar: calendar
+            calendar: calendar,
+            codexHistory: codexHistory
         )
     }
 
@@ -1097,7 +1146,8 @@ actor AgentUsageStore {
         range: AgentUsageRange,
         document: AgentUsageDocument,
         now: Date,
-        calendar: Calendar = .current
+        calendar: Calendar = .current,
+        codexHistory: CodexSpendHistory? = nil
     ) -> AgentUsageDashboardSnapshot {
         let today = calendar.startOfDay(for: now)
         let includedKeys = (0..<range.dayCount).compactMap { offset -> String? in
@@ -1106,7 +1156,12 @@ actor AgentUsageStore {
             }
             return dayKey(for: date, calendar: calendar)
         }
-        let includedBuckets = includedKeys.compactMap { document.buckets[$0] }
+        let buckets = if let codexHistory {
+            mergingCodexHistory(codexHistory, into: document.buckets)
+        } else {
+            document.buckets
+        }
+        let includedBuckets = includedKeys.compactMap { buckets[$0] }
 
         var agentSessions: [String: Set<String>] = [:]
         var toolCounts: [String: Int] = [:]
@@ -1126,7 +1181,7 @@ actor AgentUsageStore {
         let toolUseCount = toolCounts.values.reduce(0, +)
         let sessionHighlights = AgentUsageDashboardSnapshot.sessionHighlights(
             now: now,
-            buckets: document.buckets,
+            buckets: buckets,
             calendar: calendar
         )
 
@@ -1147,18 +1202,43 @@ actor AgentUsageStore {
             ),
             trendPoints: AgentUsageDashboardSnapshot.trendPoints(
                 now: now,
-                buckets: document.buckets,
+                buckets: buckets,
                 calendar: calendar
             ),
             spendSummary: AgentUsageDashboardSnapshot.spendSummary(
                 now: now,
-                buckets: document.buckets,
-                calendar: calendar
+                buckets: buckets,
+                calendar: calendar,
+                codexHistory: codexHistory
             ),
             recentTodaySessions: sessionHighlights.recentTodaySessions,
             recentTodayTokenTotals: sessionHighlights.recentTodayTokenTotals,
             topSessionThisWeek: sessionHighlights.topSessionThisWeek
         )
+    }
+
+    private nonisolated static func mergingCodexHistory(
+        _ history: CodexSpendHistory,
+        into stored: [String: AgentUsageDailyBucket]
+    ) -> [String: AgentUsageDailyBucket] {
+        var buckets = stored
+        for day in Set(stored.keys).union(history.days.keys) {
+            guard var bucket = stored[day] ?? history.days[day].map({ _ in AgentUsageDailyBucket(day: day) }) else {
+                continue
+            }
+            let usage = history.days[day]
+            // Quota snapshots already recorded parts of these same requests.
+            // Replace their observed amounts before adding the full local history.
+            for (id, var record) in bucket.sessionRecords where history.sessionIDs.contains(id.lowercased()) {
+                bucket.tokenTotals.subtract(record.tokenTotals)
+                record.tokenTotals = usage?.sessionTotals[id.lowercased()] ?? AgentUsageTokenTotals()
+                record.estimatedUSD = usage?.sessionSpend[id.lowercased()]
+                bucket.sessionRecords[id] = record
+            }
+            if let usage { bucket.tokenTotals.add(usage.totals) }
+            buckets[day] = bucket
+        }
+        return buckets
     }
 
     nonisolated static func dayKey(for date: Date, calendar: Calendar = .current) -> String {

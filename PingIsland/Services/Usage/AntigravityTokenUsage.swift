@@ -21,6 +21,21 @@ struct AntigravityTokenSummary: Equatable, Sendable {
     var today = AntigravityTokenTotals()
     var week = AntigravityTokenTotals()
     var month = AntigravityTokenTotals()
+    var todayCost = AntigravityCostEstimate()
+    var weekCost = AntigravityCostEstimate()
+    var monthCost = AntigravityCostEstimate()
+}
+
+struct AntigravityCostEstimate: Equatable, Sendable {
+    var usd = 0.0
+    var pricedTokens = 0
+    var unpricedTokens = 0
+
+    nonisolated mutating func add(_ estimate: Self) {
+        usd += estimate.usd
+        pricedTokens += estimate.pricedTokens
+        unpricedTokens += estimate.unpricedTokens
+    }
 }
 
 /// Account quota arrives from agy. Token activity is read separately from the
@@ -53,7 +68,22 @@ actor AntigravityTokenUsageLoader {
     private struct SessionTokens {
         let id: String
         let latest: Date
-        let days: [Date: AntigravityTokenTotals]
+        let days: [Date: DailyUsage]
+    }
+
+    private struct DailyUsage {
+        var tokens = AntigravityTokenTotals()
+        var cost = AntigravityCostEstimate()
+
+        nonisolated mutating func record(_ tokens: AntigravityTokenTotals, model: String) {
+            self.tokens.add(tokens)
+            if let usd = AgentUsageCostEstimator.antigravityUSD(for: tokens, model: model) {
+                cost.usd += usd
+                cost.pricedTokens += tokens.processed
+            } else {
+                cost.unpricedTokens += tokens.processed
+            }
+        }
     }
 
     private var cache: [URL: CachedFile] = [:]
@@ -92,10 +122,19 @@ actor AntigravityTokenUsageLoader {
         let month = calendar.dateInterval(of: .month, for: today)?.start ?? today
         var summary = AntigravityTokenSummary()
         for session in sessions.values {
-            for (day, totals) in session.days where day <= today {
-                if day == today { summary.today.add(totals) }
-                if day >= week { summary.week.add(totals) }
-                if day >= month { summary.month.add(totals) }
+            for (day, usage) in session.days where day <= today {
+                if day == today {
+                    summary.today.add(usage.tokens)
+                    summary.todayCost.add(usage.cost)
+                }
+                if day >= week {
+                    summary.week.add(usage.tokens)
+                    summary.weekCost.add(usage.cost)
+                }
+                if day >= month {
+                    summary.month.add(usage.tokens)
+                    summary.monthCost.add(usage.cost)
+                }
             }
         }
         return summary
@@ -140,12 +179,12 @@ actor AntigravityTokenUsageLoader {
         }
 
         var latest = Date.distantPast
-        var days: [Date: AntigravityTokenTotals] = [:]
+        var days: [Date: DailyUsage] = [:]
         let complete = readRows(database, "SELECT data FROM gen_metadata") { row in
             guard let data = blob(row, at: 0) else { return }
-            for (date, totals) in decodeGenerationRow(data, stepDates: stepDates) {
+            for (date, totals, model) in decodeGenerations(data, stepDates: stepDates) {
                 latest = max(latest, date)
-                days[calendar.startOfDay(for: date), default: AntigravityTokenTotals()].add(totals)
+                days[calendar.startOfDay(for: date), default: DailyUsage()].record(totals, model: model)
             }
         }
         guard complete else { return nil }
@@ -179,6 +218,11 @@ actor AntigravityTokenUsageLoader {
     /// clients. Older records contain a combined output count.
     nonisolated static func decodeGenerationRow(_ data: Data, stepDates: [UInt64: UInt64] = [:])
         -> [(Date, AntigravityTokenTotals)] {
+        decodeGenerations(data, stepDates: stepDates).map { ($0.0, $0.1) }
+    }
+
+    private nonisolated static func decodeGenerations(_ data: Data, stepDates: [UInt64: UInt64])
+        -> [(Date, AntigravityTokenTotals, String)] {
         guard let row = ProtoFields(data) else { return [] }
         let fallback = row.data(2).lazy.flatMap { packed in
             var cursor = ProtoCursor(bytes: packed)
@@ -196,9 +240,10 @@ actor AntigravityTokenUsageLoader {
             let reasoning = tokens.number(9) ?? 0
             let reply = tokens.number(10) ?? (output > reasoning ? output - reasoning : 0)
             guard [input, output, cache, reasoning, reply].allSatisfy({ $0 <= 100_000_000 }) else { return nil }
+            let model = record.data(19).last.flatMap { String(data: $0, encoding: .utf8) } ?? ""
             return (Date(timeIntervalSince1970: Double(seconds)), AntigravityTokenTotals(
                 input: Int(input), output: Int(reply), cacheRead: Int(cache), reasoning: Int(reasoning)
-            ))
+            ), model)
         }
     }
 

@@ -269,22 +269,26 @@ private struct SessionHoverCompactRow: View {
     }
 
     private var rowContent: some View {
-        HStack(alignment: .center, spacing: density.rowSpacing) {
+        let title = usesTitleOnlySubagentPresentation ? session.titleOnlySubagentDisplayTitle : session.displayTitle
+
+        return HStack(alignment: .center, spacing: density.rowSpacing) {
             HoverProviderGlyph(session: session)
 
             VStack(alignment: .leading, spacing: density.rowDetailSpacing) {
                 HStack(alignment: .firstTextBaseline, spacing: density.badgeSpacing) {
-                    if !usesTitleOnlySubagentPresentation && !session.shouldHideProjectContextInUI {
+                    if !usesTitleOnlySubagentPresentation && !session.shouldHideProjectContextInUI && session.projectName != title {
                         Text(session.projectName)
                             .font(.system(size: max(12, settings.contentFontSize), weight: .semibold))
                             .foregroundColor(.white.opacity(0.88))
+                            .lineLimit(1)
+                            .truncationMode(.middle)
 
                         Text("·")
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundColor(.white.opacity(0.36))
                     }
 
-                    Text(usesTitleOnlySubagentPresentation ? session.titleOnlySubagentDisplayTitle : session.displayTitle)
+                    Text(title)
                         .font(.system(size: max(14, settings.contentFontSize + 2), weight: .bold))
                         .foregroundColor(.white)
                         .lineLimit(1)
@@ -669,23 +673,26 @@ private struct HoverSessionHeader: View {
     }
 
     var body: some View {
+        let title = usesCodexSubagentTitleOnlyPresentation ? session.titleOnlySubagentDisplayTitle : session.displayTitle
         VStack(alignment: .leading, spacing: showPath ? 8 : 0) {
             HStack(alignment: .center, spacing: HoverSessionLayout.headerSpacing) {
                 HoverProviderGlyph(session: session)
 
                 VStack(alignment: .leading, spacing: 5) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        if !usesCodexSubagentTitleOnlyPresentation && !session.shouldHideProjectContextInUI {
+                        if !usesCodexSubagentTitleOnlyPresentation && !session.shouldHideProjectContextInUI && session.projectName != title {
                             Text(session.projectName)
                                 .font(.system(size: max(13, settings.contentFontSize), weight: .semibold))
                                 .foregroundColor(.white.opacity(0.88))
+                                .lineLimit(1)
+                                .truncationMode(.middle)
 
                             Text("·")
                                 .font(.system(size: 14, weight: .semibold))
                                 .foregroundColor(.white.opacity(0.42))
                         }
 
-                        Text(usesCodexSubagentTitleOnlyPresentation ? session.titleOnlySubagentDisplayTitle : session.displayTitle)
+                        Text(title)
                             .font(.system(size: max(15, settings.contentFontSize + 3), weight: .bold))
                             .foregroundColor(.white)
                             .lineLimit(1)

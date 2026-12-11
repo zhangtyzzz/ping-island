@@ -57,6 +57,9 @@ existing task, inherit its project and messages, and return a singular
 `suggestion` JSON field. Filter their exact task source even when the opening
 prompt looks like an ordinary inherited request or no rollout file exists; the
 dedicated app-generated next-message opening also identifies source-less hooks.
+Match the fixed introduction so changes in how Codex generates the suggestion
+do not expose the helper as a chat. A matching hook also removes any provisional
+row created by an earlier source-less `SessionStart`.
 The JSON field alone is not auxiliary-task evidence. These tasks can use normal
 project directories and tools; neither is proof of user intent.
 Conversely, JSON containing `title`, `suggestion`, `suggestions`, `include`, or `exclude` is not

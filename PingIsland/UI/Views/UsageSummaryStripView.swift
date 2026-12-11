@@ -263,8 +263,6 @@ struct UsageSummaryStripView: View {
                 providers: providers,
                 locale: locale
             )
-        } else if window.groupTitle != nil {
-            UsageBatteryDetailPopover(providers: [provider], locale: locale)
         } else {
             UsageBatteryCurrentWindowPopover(
                 provider: provider,
@@ -284,8 +282,9 @@ private struct UsageBatteryCurrentWindowPopover: View {
         Text(remainingText)
             .font(.system(size: 13, weight: .bold, design: .rounded))
             .foregroundStyle(percentColor(for: window.remainingPercentage))
-            .lineLimit(1)
-            .fixedSize(horizontal: true, vertical: false)
+            .lineLimit(window.groupTitle == nil ? 1 : 2)
+            .frame(maxWidth: window.groupTitle == nil ? nil : 160)
+            .fixedSize(horizontal: true, vertical: true)
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
             .background(OpaquePopoverBackground(cornerRadius: 10))
@@ -296,17 +295,17 @@ private struct UsageBatteryCurrentWindowPopover: View {
             )
             .compositingGroup()
             .shadow(color: Color.black.opacity(0.42), radius: 12, y: 6)
-            .accessibilityLabel(Text("\(provider.title) \(window.label) \(remainingText)"))
+            .accessibilityLabel(Text("\(provider.title) \(window.groupTitle == nil ? window.label + " " : "")\(remainingText)"))
     }
 
     private var remainingText: String {
         let percentage = "\(Int(max(0, window.remainingPercentage).rounded()))%"
-        switch locale.language.languageCode?.identifier {
-        case "zh":
-            return "剩余：\(percentage)"
-        default:
-            return "Left: \(percentage)"
+        let isChinese = locale.language.languageCode?.identifier == "zh"
+        let remaining = isChinese ? "\(percentage) 剩余" : "\(percentage) left"
+        if let group = window.groupTitle {
+            return "\(group) · \(periodLabel(for: window, locale: locale)) · \(remaining)"
         }
+        return remaining
     }
 
     private func percentColor(for remainingPercentage: Double) -> Color {
@@ -388,7 +387,7 @@ private struct UsageBatteryDetailPopover: View {
         VStack(alignment: .leading, spacing: 5) {
             ForEach(windows, id: \.id) { window in
                 HStack(spacing: 8) {
-                    Text(periodLabel(for: window))
+                    Text(periodLabel(for: window, locale: locale))
                         .foregroundStyle(Color.white.opacity(0.72))
                     Spacer(minLength: 8)
                     Text(remainingPercentText(for: window))
@@ -400,11 +399,6 @@ private struct UsageBatteryDetailPopover: View {
                 .lineLimit(1)
             }
         }
-    }
-
-    private func periodLabel(for window: UsageSummaryWindow) -> String {
-        guard window.groupTitle != nil, locale.language.languageCode?.identifier == "zh" else { return window.label }
-        return window.label == "7d" ? "7 天" : "5 小时"
     }
 
     private var titleColor: Color {
@@ -433,6 +427,11 @@ private struct UsageBatteryDetailPopover: View {
         }
         return Color(red: 0.96, green: 0.30, blue: 0.28)
     }
+}
+
+private func periodLabel(for window: UsageSummaryWindow, locale: Locale) -> String {
+    guard window.groupTitle != nil, locale.language.languageCode?.identifier == "zh" else { return window.label }
+    return window.label == "7d" ? "7 天" : "5 小时"
 }
 
 private struct OpaquePopoverBackground: NSViewRepresentable {

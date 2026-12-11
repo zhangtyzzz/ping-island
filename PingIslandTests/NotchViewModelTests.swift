@@ -55,11 +55,57 @@ final class NotchViewModelTests: XCTestCase {
 
             viewModel.isHovering = true
             viewModel.notchOpen(reason: .notification)
-            viewModel.performDeferredHoverOpenIfNeeded()
+            viewModel.performDeferredHoverOpenIfNeeded(at: CGPoint(x: viewModel.closedScreenRect.midX, y: viewModel.closedScreenRect.midY))
 
             XCTAssertEqual(viewModel.status, .opened)
             XCTAssertEqual(viewModel.openReason, .notification)
             XCTAssertEqual(viewModel.contentType, .instances)
+        }
+    }
+
+    func testDeferredHoverRejectsStalePointerPositionAndPreservesPop() async {
+        await MainActor.run {
+            let viewModel = makeViewModel()
+            viewModel.notchPop()
+            viewModel.isHovering = true
+            viewModel.performDeferredHoverOpenIfNeeded(at: .zero)
+
+            XCTAssertEqual(viewModel.status, .popping)
+            XCTAssertFalse(viewModel.isHovering)
+        }
+    }
+
+    func testDeferredHoverStillOpensWhenPointerRemainsInTrigger() async {
+        await MainActor.run {
+            let viewModel = makeViewModel()
+            viewModel.isHovering = true
+            let bounds = viewModel.closedScreenRect
+            viewModel.performDeferredHoverOpenIfNeeded(at: CGPoint(x: bounds.midX, y: bounds.midY))
+
+            XCTAssertEqual(viewModel.status, .opened)
+            XCTAssertEqual(viewModel.openReason, .hover)
+        }
+    }
+
+    func testPointerExitCollapsesHoverButKeepsExplicitListOpen() async {
+        await MainActor.run {
+            let previous = AppSettings.autoCollapseOnLeave
+            AppSettings.autoCollapseOnLeave = true
+            defer { AppSettings.autoCollapseOnLeave = previous }
+            let viewModel = makeViewModel()
+            let bounds = viewModel.closedScreenRect
+            let pointer = CGPoint(x: bounds.midX, y: bounds.midY)
+
+            viewModel.notchOpen(reason: .hover)
+            viewModel.updatePointerLocation(pointer)
+            viewModel.updatePointerLocation(.zero)
+            XCTAssertEqual(viewModel.status, .closed)
+
+            viewModel.presentSessionList()
+            viewModel.updatePointerLocation(pointer)
+            viewModel.updatePointerLocation(.zero)
+            XCTAssertEqual(viewModel.status, .opened)
+            XCTAssertEqual(viewModel.openReason, .click)
         }
     }
 

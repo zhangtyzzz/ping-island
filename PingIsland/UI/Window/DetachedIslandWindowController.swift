@@ -199,6 +199,8 @@ final class DetachedIslandWindowController: NSWindowController, NSWindowDelegate
             updateQuietBackgroundWindowOpacity(animated: true)
         }
     }
+    private var isPointerOverBubble = false
+    var bubblePointerExitDelay: TimeInterval = 0.22
 
     private var currentGuideBubbleSize: CGSize? {
         interactionModel.isSettingsHintVisible ? DetachedIslandPanelMetrics.settingsHintBubbleSize : nil
@@ -691,12 +693,10 @@ final class DetachedIslandWindowController: NSWindowController, NSWindowDelegate
             .removeDuplicates()
             .receive(on: DispatchQueue.main)
             .sink { [weak self] bubbleState in
-                self?.syncBubblePresentation(to: bubbleState)
-                self?.syncOutsideClickMonitor()
-                self?.reconcileHighlightedSessionState()
-                if bubbleState == .hidden {
-                    self?.maybePresentNextCompletionNotification()
+                guard let self, bubbleState == .hidden, interactionModel.bubbleState == .hidden else {
+                    return
                 }
+                maybePresentNextCompletionNotification()
             }
             .store(in: &cancellables)
 
@@ -1188,6 +1188,7 @@ final class DetachedIslandWindowController: NSWindowController, NSWindowDelegate
 
         switch targetState {
         case .hidden:
+            isPointerOverBubble = false
             cancelBubbleHoverGraceTimer()
             hideBubblePresentation()
         case .hoverPreview, .pinned:
@@ -1207,6 +1208,9 @@ final class DetachedIslandWindowController: NSWindowController, NSWindowDelegate
         bubbleVisibilityWorkItem?.cancel()
         bubbleVisibilityWorkItem = nil
         cancelBubbleHoverGraceTimer()
+        isPointerOverBubble = false
+        syncOutsideClickMonitor()
+        reconcileHighlightedSessionState()
         bubbleViewState.setBubbleVisible(false)
         applyWindowSizeUpdateImmediately(renderedBubbleState: .hidden)
         bubbleViewState.prepareLayout(for: .hidden)
@@ -1250,10 +1254,12 @@ final class DetachedIslandWindowController: NSWindowController, NSWindowDelegate
     private func applyBubbleStateChange(_ change: () -> Void) {
         let previousState = interactionModel.bubbleState
         change()
-        syncBubblePresentation(to: interactionModel.bubbleState)
+        let nextState = interactionModel.bubbleState
+        guard previousState != nextState else { return }
+        syncBubblePresentation(to: nextState)
         syncOutsideClickMonitor()
         reconcileHighlightedSessionState()
-        recordBubbleTelemetryTransition(from: previousState, to: interactionModel.bubbleState)
+        recordBubbleTelemetryTransition(from: previousState, to: nextState)
     }
 
     private var shouldDimForQuietBackground: Bool {
@@ -1532,17 +1538,29 @@ final class DetachedIslandWindowController: NSWindowController, NSWindowDelegate
     }
 
     private func handleBubbleHoverChanged(_ isHovering: Bool) {
-        guard isHovering else { return }
-        cancelBubbleHoverGraceTimer()
+        guard isPointerOverBubble != isHovering else { return }
+        isPointerOverBubble = isHovering
+        if isHovering {
+            cancelBubbleHoverGraceTimer()
+        } else if shouldDismissPreviewOnPointerExit {
+            scheduleBubbleHoverGraceTimer(afterPointerExit: true)
+        }
     }
 
-    private func scheduleBubbleHoverGraceTimer() {
+    private var shouldDismissPreviewOnPointerExit: Bool {
+        AppSettings.autoCollapseOnLeave
+            && interactionModel.bubbleState == .hoverPreview
+            && currentExpandedRoute == .hoverDashboard
+    }
+
+    private func scheduleBubbleHoverGraceTimer(afterPointerExit: Bool = false) {
         cancelBubbleHoverGraceTimer()
 
         let workItem = DispatchWorkItem { [weak self] in
             guard let self else { return }
             self.bubbleHoverGraceWorkItem = nil
-            guard self.interactionModel.bubbleState != .hidden else { return }
+            guard self.interactionModel.bubbleState != .hidden, !self.isPointerOverBubble else { return }
+            if afterPointerExit && !self.shouldDismissPreviewOnPointerExit { return }
             self.applyBubbleStateChange {
                 self.interactionModel.hidePinnedBubble()
             }
@@ -1550,7 +1568,7 @@ final class DetachedIslandWindowController: NSWindowController, NSWindowDelegate
 
         bubbleHoverGraceWorkItem = workItem
         DispatchQueue.main.asyncAfter(
-            deadline: .now() + bubbleHoverGraceDelay,
+            deadline: .now() + (afterPointerExit ? bubblePointerExitDelay : bubbleHoverGraceDelay),
             execute: workItem
         )
     }

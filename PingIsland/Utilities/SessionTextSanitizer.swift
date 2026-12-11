@@ -96,6 +96,33 @@ enum SessionTextSanitizer {
         let prefix = text[..<cutoff].trimmingCharacters(in: .whitespacesAndNewlines)
         return "\(prefix)\n\n\(truncationNotice)"
     }
+
+    /// Stop at the compact row's display budget and keep the original session text.
+    static func compactLine(_ text: String?, limit: Int = 240) -> String? {
+        guard let text, limit > 0 else { return nil }
+
+        var line = ""
+        var remaining = limit
+        var needsSpace = false
+        for character in text {
+            if character.isWhitespace {
+                needsSpace = !line.isEmpty
+                continue
+            }
+            if remaining <= (needsSpace ? 1 : 0) {
+                line.append("…")
+                break
+            }
+            if needsSpace {
+                line.append(" ")
+                remaining -= 1
+                needsSpace = false
+            }
+            line.append(character)
+            remaining -= 1
+        }
+        return line.isEmpty ? nil : line
+    }
 }
 
 enum SessionDetailDisplayStrings {

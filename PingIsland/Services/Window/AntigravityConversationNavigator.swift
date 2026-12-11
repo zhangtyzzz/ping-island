@@ -22,8 +22,19 @@ enum AntigravityConversationNavigator {
         guard AXIsProcessTrusted() else { return false }
         let application = AXUIElementCreateApplication(processIdentifier)
         AXUIElementSetMessagingTimeout(application, 0.15)
-        let deadline = ContinuousClock.now + .milliseconds(1400)
+        let accessibilityKey = "AXManualAccessibility"
+        let accessibilityEnabled: Bool? = attribute(application, accessibilityKey)
+        let enabledForNavigation = accessibilityEnabled != true && AXUIElementSetAttributeValue(
+            application, accessibilityKey as CFString, kCFBooleanTrue
+        ) == .success
+        defer {
+            if enabledForNavigation {
+                _ = AXUIElementSetAttributeValue(application, accessibilityKey as CFString, kCFBooleanFalse)
+            }
+        }
+        let deadline = ContinuousClock.now + .seconds(4)
         var openedSidebar = false
+        var attemptsWithWindows = 0
 
         while !Task.isCancelled, ContinuousClock.now < deadline {
             let windows: [AXUIElement] = attribute(application, kAXWindowsAttribute) ?? []
@@ -48,7 +59,9 @@ enum AntigravityConversationNavigator {
                AXUIElementPerformAction(sidebarToggle, kAXPressAction as CFString) == .success {
                 openedSidebar = true
             } else if !openedSidebar, !windows.isEmpty {
-                return false
+                // Electron may still be building the web accessibility tree.
+                attemptsWithWindows += 1
+                if attemptsWithWindows == 3 { return false }
             }
 
             try? await Task.sleep(for: .milliseconds(100))

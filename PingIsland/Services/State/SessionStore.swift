@@ -3817,6 +3817,7 @@ actor SessionStore {
         allowSyntheticActivityTimestamp: Bool = true
     ) {
         let preliminarySessionId = resolveCodexSessionAlias(sessionId)
+        let existingSession = sessions[preliminarySessionId]
         if case .none = intervention,
            CodexAuxiliaryHookFilter.isCodexAuxiliaryThread(
                 cwd: cwd,
@@ -3833,7 +3834,7 @@ actor SessionStore {
 
         let incomingActivityAt = resolvedCodexActivityAt(
             explicitActivityAt: activityAt,
-            existingLastActivity: sessions[preliminarySessionId]?.lastActivity,
+            existingLastActivity: existingSession?.lastActivity,
             createdAt: createdAt,
             phase: phase,
             allowSyntheticActivityTimestamp: allowSyntheticActivityTimestamp
@@ -3983,6 +3984,9 @@ actor SessionStore {
             session.suppressInAppPromptControls = false
         }
 
+        // A poll can repeat this row unchanged. Compare against the row before
+        // alias adoption so moving an existing row to a new ID still publishes.
+        guard session != existingSession else { return }
         let placeholderCandidate = isLikelyEmptyCodexPlaceholder(session)
         Self.logger.info(
             "Codex upsert session=\(resolvedSessionId, privacy: .public) sourceThread=\(sessionId, privacy: .public) phase=\(session.phase.description, privacy: .public) ingress=\(session.ingress.rawValue, privacy: .public) namePresent=\(name?.isEmpty == false, privacy: .public) previewPresent=\(preview?.isEmpty == false, privacy: .public) cwd=\(session.cwd, privacy: .public) filePathPresent=\(session.clientInfo.sessionFilePath?.isEmpty == false, privacy: .public) placeholderCandidate=\(placeholderCandidate, privacy: .public)"
@@ -4042,6 +4046,7 @@ actor SessionStore {
             return
         }
 
+        let existingSession = sessions[resolveCodexSessionAlias(snapshot.threadId)]
         let resolvedSessionId = ingress == .codexAppServer
             ? resolveOrAdoptCodexSession(
                 incomingSessionId: snapshot.threadId,
@@ -4204,6 +4209,7 @@ actor SessionStore {
         if session.phase != .waitingForInput, !session.needsManualAttention {
             session.suppressInAppPromptControls = false
         }
+        guard session != existingSession else { return }
         let placeholderCandidate = isLikelyEmptyCodexPlaceholder(session)
         Self.logger.debug(
             "Codex snapshot sync session=\(resolvedSessionId, privacy: .public) sourceThread=\(snapshot.threadId, privacy: .public) ingress=\(ingress.rawValue, privacy: .public) historyItems=\(snapshot.historyItems.count, privacy: .public) namePresent=\(snapshot.name?.isEmpty == false, privacy: .public) previewPresent=\(snapshot.preview?.isEmpty == false, privacy: .public) filePathPresent=\(session.clientInfo.sessionFilePath?.isEmpty == false, privacy: .public) placeholderCandidate=\(placeholderCandidate, privacy: .public)"
@@ -5349,7 +5355,6 @@ actor SessionStore {
 
     private func pruneExpiredCodexHookPlaceholders(referenceDate: Date) -> [String] {
         let expiredSessionIDs = sessions.values.compactMap { session -> String? in
-            guard shouldPruneCodexHookPlaceholder(session) else { return nil }
             guard isCodexHookPlaceholderExpired(session, referenceDate: referenceDate) else { return nil }
             return session.sessionId
         }

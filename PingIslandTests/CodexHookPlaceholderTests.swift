@@ -136,7 +136,16 @@ final class CodexHookPlaceholderTests: XCTestCase {
         let placeholder = await store.session(for: sessionId)
         XCTAssertNotNil(placeholder)
 
-        let prompt = "This is an app-generated request for a suggested next user message. The user did not write this message. Your suggestion will appear in the user's empty message composer. They can accept it, edit it, or ignore it; it will not be sent automatically. Predict the single message this user is most likely to type next from the visible conversation. Use the whole conversation to understand their current intent and the latest exchange."
+        let prompt = """
+        This is an app-generated request for a suggested next user message. The user did not write this message.
+        Your suggestion will appear in the user's empty message composer. They can accept it, edit it, or ignore it; it will not be sent automatically.
+        First estimate the probability that the user will send a follow-up.
+        """
+        let recovered = SessionState(
+            sessionId: sessionId, cwd: cwd, projectName: "Example",
+            provider: .codex, previewText: prompt, phase: .processing
+        )
+        XCTAssertTrue(recovered.shouldHideFromPrimaryUI)
         await store.process(.hookReceived(makeCodexEvent(
             sessionId: sessionId, event: "UserPromptSubmit", status: "processing", message: prompt, cwd: cwd
         )))

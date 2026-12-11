@@ -1094,7 +1094,7 @@ private struct AgentUsageAnalyticsContent: View {
         AgentUsageOverviewLine(
             icon: "cube.transparent",
             title: title,
-            value: totals.processed.formatted(),
+            value: AgentUsageFormat.compactTokenCount(totals.processed),
             subtitle: AppLocalization.format(
                 "输入 %@ / 输出 %@ / 缓存重读 %@ / 推理 %@",
                 totals.input.formatted(), totals.output.formatted(), totals.cacheRead.formatted(), totals.reasoning.formatted()
@@ -1102,7 +1102,8 @@ private struct AgentUsageAnalyticsContent: View {
             valueCaption: cost.pricedTokens == 0 ? nil : AppLocalization.format(
                 cost.unpricedTokens == 0 ? "约 %@" : "已知模型约 %@",
                 AgentUsageFormat.usd(cost.usd)
-            )
+            ),
+            valueHelp: totals.processed.formatted()
         )
     }
 
@@ -1889,6 +1890,7 @@ private struct AgentUsageOverviewLine: View {
     let value: String
     let subtitle: String
     var valueCaption: String? = nil
+    var valueHelp: String? = nil
 
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
@@ -1926,12 +1928,14 @@ private struct AgentUsageOverviewLine: View {
                     .monospacedDigit()
                     .minimumScaleFactor(0.56)
                     .lineLimit(1)
-                    .help(value)
+                    .help(valueHelp ?? value)
                 if let valueCaption {
                     Text(verbatim: valueCaption)
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundColor(.white.opacity(0.60))
                         .lineLimit(1)
+                        .minimumScaleFactor(0.70)
+                        .help(valueCaption)
                 }
             }
             .frame(minWidth: 56, idealWidth: 86, alignment: .trailing)

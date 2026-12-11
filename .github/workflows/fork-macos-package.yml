@@ -13,8 +13,8 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 40
     env:
-      VERSION: 0.33.1
-      BUILD: 86
+      VERSION: 0.33.2
+      BUILD: 87
     steps:
       - uses: actions/checkout@v4
         with:

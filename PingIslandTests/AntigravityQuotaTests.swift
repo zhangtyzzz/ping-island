@@ -19,6 +19,8 @@ final class AntigravityQuotaTests: XCTestCase {
         )
         let provider = try XCTUnwrap(providers.first)
         XCTAssertEqual(provider.windows.map(\.remainingPercentage), [81, 60, 40])
+        XCTAssertEqual(provider.windows.map(\.groupTitle), ["Gemini", "Gemini", "Claude / GPT"])
+        XCTAssertEqual(provider.windows.map(\.label), ["7d", "5h", "7d"])
         XCTAssertEqual(UsageSummaryPresenter.preferredBatteryWindow(for: provider)?.id, "antigravity-3p-weekly")
         XCTAssertTrue(snapshot.currentWindows(at: now.addingTimeInterval(901)).isEmpty)
     }

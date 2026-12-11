@@ -9,6 +9,7 @@ enum UsageSummarySeverity: Equatable {
 struct UsageSummaryWindow: Equatable {
     let id: String
     let label: String
+    let groupTitle: String?
     let valueText: String
     let resetText: String?
     let resetsAt: Date?
@@ -18,6 +19,7 @@ struct UsageSummaryWindow: Equatable {
     nonisolated init(
         id: String,
         label: String,
+        groupTitle: String? = nil,
         valueText: String,
         resetText: String?,
         resetsAt: Date? = nil,
@@ -26,6 +28,7 @@ struct UsageSummaryWindow: Equatable {
     ) {
         self.id = id
         self.label = label
+        self.groupTitle = groupTitle
         self.valueText = valueText
         self.resetText = resetText
         self.resetsAt = resetsAt
@@ -71,7 +74,7 @@ enum UsageSummaryPresenter {
         locale: Locale = .current
     ) -> String {
         let lines = provider.windows.map { window in
-            let components = [
+            let components = [window.groupTitle].compactMap { $0 } + [
                 window.label,
                 remainingValueText(for: window.remainingPercentage, locale: locale)
             ]
@@ -161,9 +164,16 @@ enum UsageSummaryPresenter {
         if let antigravitySnapshot {
             let windows = antigravitySnapshot.currentWindows(at: now).map { window in
                 let used = 100 - window.remaining
+                let groupTitle: String
+                switch window.id {
+                case "gemini-weekly", "gemini-5h": groupTitle = "Gemini"
+                case "3p-weekly", "3p-5h": groupTitle = "Claude / GPT"
+                default: groupTitle = window.group
+                }
                 return UsageSummaryWindow(
                     id: "antigravity-\(window.id)",
-                    label: "\(window.cadence) · \(window.group)",
+                    label: window.cadence,
+                    groupTitle: groupTitle,
                     valueText: valueText(for: used, mode: mode, locale: locale),
                     resetText: resetText(for: window.resetsAt, now: now, locale: locale),
                     resetsAt: window.resetsAt,

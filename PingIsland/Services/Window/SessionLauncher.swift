@@ -53,9 +53,8 @@ actor SessionLauncher {
             return true
         }
 
-        if Self.shouldActivateAntigravityDesktop(for: session),
-           await activateClientFallbackApplication(bundleIdentifier: Self.antigravityDesktopBundleIdentifier) {
-            return true
+        if Self.shouldActivateAntigravityDesktop(for: session) {
+            return await activateAntigravityDesktopSession(session)
         }
 
         if session.isInTmux, await activateTmuxSession(session) {
@@ -360,6 +359,24 @@ actor SessionLauncher {
         // The shared hook profile is also used for desktop events. Confirm ownership
         // without opening the database or redirecting an existing terminal session.
         return hasDatabase("antigravity") && !hasDatabase("antigravity-cli")
+    }
+
+    private func activateAntigravityDesktopSession(_ session: SessionState) async -> Bool {
+        let bundle = Self.antigravityDesktopBundleIdentifier
+        guard await activateClientFallbackApplication(bundleIdentifier: bundle) else { return false }
+
+        if let conversation = UUID(uuidString: session.sessionId),
+           let pid = await MainActor.run(body: {
+               NSRunningApplication.runningApplications(withBundleIdentifier: bundle)
+                   .first(where: { !$0.isTerminated })?.processIdentifier
+           }) {
+            let opened = await AntigravityConversationNavigator.open(conversation, processIdentifier: pid)
+            await FocusDiagnosticsStore.shared.record(
+                opened ? "SessionLauncher antigravity conversation opened"
+                       : "SessionLauncher antigravity conversation link unavailable"
+            )
+        }
+        return true
     }
 
     /// Claude Desktop hosts each Claude Code session in its own tab, and only a deep link

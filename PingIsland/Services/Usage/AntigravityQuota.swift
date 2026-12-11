@@ -104,7 +104,7 @@ actor AntigravityQuotaLoader {
         let home = FileManager.default.homeDirectoryForCurrentUser
         let usualLocations = [home.appendingPathComponent(".local/bin/agy").path,
                               "/opt/homebrew/bin/agy", "/usr/local/bin/agy"]
-        let environmentLocations = ProcessInfo.processInfo.environment["PATH"]?
+        let environmentLocations = Foundation.ProcessInfo.processInfo.environment["PATH"]?
             .split(separator: ":").filter { $0.hasPrefix("/") }.map { "\($0)/agy" } ?? []
         return (usualLocations + environmentLocations).first { FileManager.default.isExecutableFile(atPath: $0) }
     }

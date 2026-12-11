@@ -142,7 +142,7 @@ struct UsageSummaryStripView: View {
         let helpText = UsageSummaryPresenter.remainingHelpText(for: detailProvider, locale: locale)
 
         return HStack(spacing: 4) {
-            Text(provider.id == "antigravity" ? String(window.label.prefix(while: { !$0.isWhitespace })) : window.label)
+            Text(window.label)
                 .font(.system(size: 9, weight: .bold, design: .monospaced))
                 .foregroundColor(.white.opacity(0.4))
 
@@ -258,13 +258,14 @@ struct UsageSummaryStripView: View {
 
     @ViewBuilder
     private func batteryPopover(provider: UsageSummaryProvider, window: UsageSummaryWindow) -> some View {
-        switch batteryHoverDetailStyle {
-        case .allProviders:
+        if batteryHoverDetailStyle == .allProviders {
             UsageBatteryDetailPopover(
                 providers: providers,
                 locale: locale
             )
-        case .currentWindow:
+        } else if window.groupTitle != nil {
+            UsageBatteryDetailPopover(providers: [provider], locale: locale)
+        } else {
             UsageBatteryCurrentWindowPopover(
                 provider: provider,
                 window: window,
@@ -325,10 +326,9 @@ private struct UsageBatteryDetailPopover: View {
 
     var body: some View {
         content
-            .padding(.leading, 12)
-            .padding(.trailing, 10)
-            .padding(.vertical, 12)
-            .frame(width: 148, alignment: .leading)
+            .padding(12)
+            .frame(width: providers.contains { $0.windows.contains { $0.groupTitle != nil } } ? 184 : 148)
+            .fixedSize(horizontal: true, vertical: true)
             .background(OpaquePopoverBackground(cornerRadius: 10))
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             .overlay(
@@ -343,25 +343,28 @@ private struct UsageBatteryDetailPopover: View {
         VStack(alignment: .leading, spacing: 12) {
             ForEach(Array(providers.enumerated()), id: \.element.id) { index, provider in
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(provider.title)
-                        .font(.system(size: 13, weight: .bold, design: .rounded))
-                        .foregroundStyle(titleColor)
-
-                    VStack(alignment: .leading, spacing: 7) {
-                        ForEach(provider.windows, id: \.id) { window in
-                            HStack(spacing: 5) {
-                                Text(window.label)
-                                    .frame(width: 24, alignment: .leading)
-
-                                Text(remainingLabel)
-                                    .frame(width: 38, alignment: .leading)
-
-                                Text(remainingPercentText(for: window))
-                                    .foregroundStyle(percentColor(for: window.remainingPercentage))
-                                    .frame(width: 42, alignment: .trailing)
-                            }
+                    HStack {
+                        Text(provider.title)
                             .font(.system(size: 13, weight: .bold, design: .rounded))
-                            .foregroundStyle(Color.white.opacity(0.78))
+                            .foregroundStyle(titleColor)
+                        Spacer(minLength: 8)
+                        Text(remainingLabel)
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(Color.white.opacity(0.56))
+                    }
+
+                    let groups = groupTitles(for: provider)
+                    if groups.isEmpty {
+                        quotaRows(provider.windows)
+                    } else {
+                        ForEach(groups, id: \.self) { title in
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text(title)
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(Color.white.opacity(0.90))
+                                    .fixedSize(horizontal: false, vertical: true)
+                                quotaRows(provider.windows.filter { $0.groupTitle == title })
+                            }
                         }
                     }
                 }
@@ -375,6 +378,35 @@ private struct UsageBatteryDetailPopover: View {
         }
     }
 
+    private func groupTitles(for provider: UsageSummaryProvider) -> [String] {
+        provider.windows.compactMap(\.groupTitle).reduce(into: []) { titles, title in
+            if !titles.contains(title) { titles.append(title) }
+        }
+    }
+
+    private func quotaRows(_ windows: [UsageSummaryWindow]) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            ForEach(windows, id: \.id) { window in
+                HStack(spacing: 8) {
+                    Text(periodLabel(for: window))
+                        .foregroundStyle(Color.white.opacity(0.72))
+                    Spacer(minLength: 8)
+                    Text(remainingPercentText(for: window))
+                        .fontWeight(.bold)
+                        .monospacedDigit()
+                        .foregroundStyle(percentColor(for: window.remainingPercentage))
+                }
+                .font(.system(size: 12, weight: .medium, design: .rounded))
+                .lineLimit(1)
+            }
+        }
+    }
+
+    private func periodLabel(for window: UsageSummaryWindow) -> String {
+        guard window.groupTitle != nil, locale.language.languageCode?.identifier == "zh" else { return window.label }
+        return window.label == "7d" ? "7 天" : "5 小时"
+    }
+
     private var titleColor: Color {
         Color(red: 0.92, green: 0.48, blue: 0.14)
     }
@@ -382,9 +414,9 @@ private struct UsageBatteryDetailPopover: View {
     private var remainingLabel: String {
         switch locale.language.languageCode?.identifier {
         case "zh":
-            return "剩余:"
+            return "剩余"
         default:
-            return "left:"
+            return "Left"
         }
     }
 

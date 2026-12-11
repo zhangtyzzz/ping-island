@@ -150,4 +150,18 @@ final class AntigravityIntegrationTests: XCTestCase {
         try createDatabase(in: "antigravity-cli")
         XCTAssertFalse(SessionLauncher.shouldActivateAntigravityDesktop(for: session, home: home))
     }
+
+    func testConversationLinkMatchesOnlyLocalDesktopConversationRoutes() throws {
+        let conversation = try XCTUnwrap(UUID(uuidString: "f98d05a2-59cf-4426-8bc5-d63c10bc8f42"))
+        let path = "/c/\(conversation.uuidString.lowercased())"
+        let origin = "https://127.0.0.1:46123"
+        for url in [origin + path, origin + "/#" + path + "?project=example"] {
+            let actual = AntigravityConversationNavigator.conversationID(in: try XCTUnwrap(URL(string: url)))
+            XCTAssertEqual(actual, conversation)
+        }
+        for url in ["https://example.test" + path, origin + path + "/other", origin + "/?next=" + path,
+                    origin + "/c/not-an-id", "https://name@127.0.0.1:46123" + path] {
+            XCTAssertNil(AntigravityConversationNavigator.conversationID(in: try XCTUnwrap(URL(string: url))))
+        }
+    }
 }
